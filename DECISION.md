@@ -60,3 +60,10 @@ this date). Rules and project state stay in `AGENT.md`.
   Found on the way: puppeteer's `setUserAgent` does not apply to the beacon sent while a page unloads, so the bot filter dropped it (a test
   artifact, not a bug; fixed by passing `--user-agent` at launch). Not deployed: needs the Upstash store, two env vars, and the push
   (see "What Needs To Be Done"). ka/ru strings of the stats page reviewed by an Opus subagent.
+- **2026-12-08**: Analytics pushed (cb43876) but Vercel did not deploy it: the commit status said "Deployment failed" with the link
+  `invalid-route-source-pattern`, and no deployment record exists (the build never started; production kept serving the previous version,
+  so nothing broke for visitors). Cause: my new `vercel.json` header rule used the source `/(stats|stats.html|api/(.*))`; Vercel parses
+  `source` with path-to-regexp, which forbids nested capture groups ("Capturing groups are not allowed at 23", reproduced locally
+  with path-to-regexp 6.3.0). Fix: three plain rules (`/stats`, `/stats.html`, `/api/:path*`); all five sources in the file now compile.
+  Lesson (now a rule in AGENT.md "Visitor analytics"): validate every `vercel.json` source with path-to-regexp before pushing; I tested
+  the code locally but not this config, because the Vercel CLI is not installed here and I assumed a plain regex group was fine.

@@ -93,8 +93,11 @@ busiest hours, scroll depth, time on page and feature use, shown on the private 
 - **Abuse rules** (`collect.mjs`; always answers 204 so it leaks nothing): drops non-allowed `Origin` (own hosts; localhost and
   `*.vercel.app` only outside production), `Sec-Fetch-Site` other than same-origin, bot/empty user agents (this also drops headless
   Chrome), bodies over 1 KB, and any value outside the whitelists. `stats` compares the key in constant time (`keyMatches`); an
-  unset `STATS_KEY` keeps it closed. `vercel.json`: `X-Robots-Tag: noindex` on `/stats` and `/api/*`, rewrite `/stats` ->
-  `/stats.html`; `robots.txt` disallows both. The CSP is unchanged (`connect-src 'self'` already covers `/api`).
+  unset `STATS_KEY` keeps it closed. `vercel.json`: `X-Robots-Tag: noindex` on `/stats`, `/stats.html` and `/api/:path*` (three
+  separate rules), rewrite `/stats` -> `/stats.html`; `robots.txt` disallows both. The CSP is unchanged (`connect-src 'self'` already
+  covers `/api`). **Before pushing any change to `vercel.json`, check every `source` with path-to-regexp 6 (Vercel's parser):
+  groups must not be nested or alternated, e.g. `/(a|b/(.*))` fails the whole deployment with "invalid route source pattern"; use
+  one rule per path and `:path*`.** (`npm i path-to-regexp@6` in a scratch folder, `pathToRegexp(source)` must not throw.)
 - **Known limits (shortcuts)**: `end` is sent once per page load, so someone who hides the tab early and comes back is counted
   as a short visit; unlisted `ref` hosts are unbounded in number (a spoofing script behind a valid Origin could add fields, so keep the
   Firewall rate limit on `/api/collect`); beacon-based counting misses visitors without JavaScript (scrapers), so server-side
