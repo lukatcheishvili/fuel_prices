@@ -913,7 +913,8 @@ function renderSettings() {
 }
 
 let saveStatusTimer;
-function settingsChanged() {
+function settingsChanged(fromLanguage) {
+  if (!fromLanguage) window.gfpTrack?.("feat", "settings_change");
   const ok = saveSettings();
   const status = document.getElementById("saveStatus");
   status.textContent = ok ? t("settings.saved") : t("settings.saveFailed");
@@ -945,6 +946,7 @@ function applyCardDefault(on) {
 // Switches the whole page to another language in place (no reload): static text, every rendered
 // section, switch labels, and the charts (once the Georgian font is in, since charts draw on a canvas).
 function setLanguage(lang) {
+  window.gfpTrack?.("feat", "lang_change");
   settings.lang = lang;
   if (languageControl) languageControl.set(lang);  // keeps the Settings switch and the nav menu in step
   renderLangMenu();
@@ -956,7 +958,7 @@ function setLanguage(lang) {
   renderSources();
   renderSettings();
   renderFootnote();
-  settingsChanged();  // podium, gap charts, loyalty table; shows "Saved" in the new language
+  settingsChanged(true);  // podium, gap charts, loyalty table; shows "Saved" in the new language
   georgianFontReady().then(() => {
     if (!gapPanels.length) return;  // charts not built yet: they'll be built in the new language
     updateGapCharts();
@@ -1051,7 +1053,8 @@ function setupSettings() {
 }
 
 function renderFootnote() {
-  document.getElementById("dashFootnote").innerHTML = t("dash.footnote", { date: formatDate(lastUpdated) });
+  document.getElementById("dashFootnote").innerHTML =
+    `${t("dash.footnote", { date: formatDate(lastUpdated) })} ${t("foot.privacy")}`;
 }
 
 // ---------- Tabs: sliding underline + panel crossfade ----------
@@ -1070,6 +1073,7 @@ document.querySelectorAll(".tab-button").forEach(btn => {
     });
     placeIndicator(tabIndicator, btn, true);
     if (from === to) return;
+    window.gfpTrack?.("tab", btn.dataset.tab);
 
     document.querySelectorAll(".tab-panel").forEach(p => p.getAnimations().forEach(a => a.cancel()));
     const show = () => {
@@ -1298,17 +1302,20 @@ function setupFuelSwitch() {
   renderHeroTitles();
 
   bindCardSwitch(document.getElementById("cardToggle"), on => {
+    if (on) window.gfpTrack?.("feat", "card_hero");
     heroWithCard = on;
     if (on && heroSelf) { heroSelf = false; setSwitch(document.getElementById("selfToggle"), false); }
     renderPodium();
   });
   bindCardSwitch(document.getElementById("selfToggle"), on => {
+    if (on) window.gfpTrack?.("feat", "self_hero");
     heroSelf = on;
     if (on && heroWithCard) { heroWithCard = false; setSwitch(document.getElementById("cardToggle"), false); }
     renderPodium();
   });
 
   heroFuelControl = createSegmented(document.getElementById("fuelSwitch"), categories, heroKey, key => {
+    window.gfpTrack?.("fuel", key);
     heroKey = key;
     renderPodium();
   });
@@ -1373,11 +1380,13 @@ Promise.all([document.fonts ? document.fonts.ready : null, georgianFontReady()])
   setupChartSwitch("gapSwitch", "chartGrid");
   document.getElementById("gapCardToggle").setAttribute("aria-checked", gapWithCard);
   bindCardSwitch(document.getElementById("gapCardToggle"), on => {
+    if (on) window.gfpTrack?.("feat", "card_gap");
     gapWithCard = on;
     if (on && gapSelf) { gapSelf = false; setSwitch(document.getElementById("gapSelfToggle"), false); }
     updateGapCharts();
   });
   bindCardSwitch(document.getElementById("gapSelfToggle"), on => {
+    if (on) window.gfpTrack?.("feat", "self_gap");
     gapSelf = on;
     if (on && gapWithCard) { gapWithCard = false; setSwitch(document.getElementById("gapCardToggle"), false); }
     updateGapCharts();

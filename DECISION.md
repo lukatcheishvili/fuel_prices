@@ -47,3 +47,16 @@ this date). Rules and project state stay in `AGENT.md`.
   after 4 other deploys that hour. No impact: the next deployment (a075f6a, 12:42) was READY and contains the same data. Normal operation is
   ~4 commits/day spread out, so no change made; if it recurs, use Redeploy in the Vercel dashboard. Option not taken: skip the commit when only
   `checkedAt` changed (would make the "updated HH:MM" on the site look stale).
+- **2026-12-08**: Scraping and traffic questions. Asked how to stop people scraping the data: answer recorded in chat only (nothing changed;
+  every file the page loads is public by nature, so options are only rate limits, ASN/UA blocks, `Sec-Fetch-Site` rules, BotID behind a
+  function). The Vercel Analytics screenshot the user showed (18,774 visitors) was demo data: Web Analytics was never enabled, so there
+  were no real traffic numbers at all. User chose **Option A: build our own** (planned in Opus plan mode, approved): `track.js` ->
+  `api/collect.mjs` -> Upstash Redis (REST via plain `fetch`, no SDK) -> `api/stats.mjs` -> private `/stats` page protected by a secret key
+  (user's choice), in en/ka/ru. Metrics: live now, tabs, daily visitors/views, referrers, countries, device, site language, fuel picks
+  (user's list) plus 5 I proposed: new vs returning, busiest hours, scroll depth, time on page, feature use. Privacy by design: no
+  cookie, no IP stored, per-day salted visitor hash, DNT/GPC respected, owner's browser excluded, footnote sentence in 3 languages.
+  See "Visitor analytics" in AGENT.md for the full design and limits. Tests: `scripts/test_analytics.mjs` (15 checks) and a 31-check
+  puppeteer run against `scripts/dev_server.mjs` (all pass): events, CSP, DNT, blocked endpoint, key screen, charts, en/ru/ka, 1440/390 px.
+  Found on the way: puppeteer's `setUserAgent` does not apply to the beacon sent while a page unloads, so the bot filter dropped it (a test
+  artifact, not a bug; fixed by passing `--user-agent` at launch). Not deployed: needs the Upstash store, two env vars, and the push
+  (see "What Needs To Be Done"). ka/ru strings of the stats page reviewed by an Opus subagent.

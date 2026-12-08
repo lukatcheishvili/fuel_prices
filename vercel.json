@@ -15,6 +15,11 @@
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
         { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains" }
       ]
+    },
+    {
+      "source": "/(stats|stats.html|api/(.*))",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
     }
-  ]
+  ],
+  "rewrites": [{ "source": "/stats", "destination": "/stats.html" }]
 }

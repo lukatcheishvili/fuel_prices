@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#181818">
+<meta name="color-scheme" content="dark">
+<title>Visitor statistics</title>
+<link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Georgian:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/6.1.0/echarts.min.js"
+  integrity="sha512-Uyq/AgtqFM4vT+unIGTDr4wMJDTUK9O5w2PXMQeBCSR8koqHpVz+qBmcQ+9Oeo5H+EmvT4pp/5QrsqhIbyjHTQ=="
+  crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="i18n.js"></script>
+<style>
+  /* Same design tokens as index.html (Ferrari design system, see AGENT.md). Shortcut: duplicated on purpose;
+     move them into a shared tokens.css if a third page ever needs them. Never inline a hex below :root. */
+  :root {
+    --primary: #da291c;          /* only: the live dot and the busiest hour */
+    --canvas: #181818;
+    --canvas-elevated: #303030;
+    --hairline: #303030;
+    --ink: #ffffff;
+    --body: #969696;
+    --muted: #666666;
+    --font: 'Inter', 'Noto Sans Georgian', -apple-system, system-ui, sans-serif;
+    --space-xxxs: 4px; --space-xxs: 8px; --space-xs: 16px; --space-sm: 24px; --space-md: 32px; --space-lg: 48px; --space-xl: 64px;
+    --max-width: 1280px;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+    --dur: 250ms;
+  }
+  @media (prefers-reduced-motion: reduce) { :root { --dur: 0ms; } }
+  * { box-sizing: border-box; }
+  html { background: var(--canvas); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  button, a, label { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  [hidden] { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .wrap { max-width: var(--max-width); margin: 0 auto; padding: 0 max(var(--space-md), env(safe-area-inset-right)) 0 max(var(--space-md), env(safe-area-inset-left)); }
+  :lang(ka):is(.brand, .eyebrow, .seg button, .text-button, .lang-seg button) { text-transform: none; letter-spacing: 0; }
+
+  .top-nav { height: calc(64px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--hairline); }
+  .top-nav .wrap { height: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+  .brand { display: flex; align-items: center; gap: var(--space-xs); font-size: 13px; font-weight: 600; letter-spacing: 0.65px; text-transform: uppercase; white-space: nowrap; color: inherit; text-decoration: none; }
+  .brand:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+  .brand-flag { width: 24px; height: 16px; display: block; flex: none; }
+  .nav-right { display: flex; align-items: center; gap: var(--space-sm); }
+  .text-button { appearance: none; background: none; border: none; padding: 0; color: var(--body); cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; letter-spacing: 0.65px; text-transform: uppercase; }
+  .text-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+  .lang-seg { display: flex; gap: var(--space-xs); }
+  .lang-seg button { appearance: none; background: none; border: none; padding: 0 var(--space-xxxs); color: var(--body); cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; letter-spacing: 0.65px; height: 44px; }
+  .lang-seg button[aria-checked="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+  .lang-seg button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  @media (hover: hover) { .text-button:hover, .lang-seg button:hover, .seg button:hover { color: var(--ink); } }
+
+  .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; color: var(--body); margin: 0 0 var(--space-xxs); }
+  .section { padding: var(--space-xl) 0 var(--space-xl); }
+  .section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-xs); flex-wrap: wrap; margin-bottom: var(--space-sm); }
+  .section-title { font-size: 26px; font-weight: 500; line-height: 1.3; letter-spacing: 0.195px; margin: 0; }
+  .section-sub { color: var(--body); font-size: 13px; margin: var(--space-xxxs) 0 0; max-width: 640px; }
+  .tools { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-xxs); }
+  .updated { color: var(--body); font-size: 12px; min-height: 18px; }
+
+  /* Key screen */
+  .gate { max-width: 440px; padding: var(--space-xl) 0; }
+  .gate form { display: flex; gap: 0; margin-top: var(--space-sm); }
+  .gate input { flex: 1; min-width: 0; height: 46px; padding: 0 var(--space-xs); background: var(--canvas); color: var(--ink); border: 1px solid var(--ink); border-radius: 0; font: inherit; font-size: 14px; }
+  .gate input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .gate button[type="submit"] { appearance: none; height: 46px; padding: 0 var(--space-sm); background: var(--ink); color: var(--canvas); border: 1px solid var(--ink); border-radius: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; letter-spacing: 0.65px; text-transform: uppercase; }
+  .gate button[type="submit"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .gate .note { color: var(--body); font-size: 12px; margin: var(--space-xs) 0 0; }
+  .gate .error { color: var(--ink); font-size: 13px; margin: var(--space-xs) 0 0; min-height: 20px; }
+
+  /* Period switch: five-button style of the site's fuel switch, without the sliding block */
+  .seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--ink); }
+  .seg button { appearance: none; background: transparent; border: none; border-radius: 0; color: var(--body); cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; letter-spacing: 0.65px; height: 46px; padding: 0 var(--space-xs); white-space: nowrap; transition: color var(--dur) var(--ease), background var(--dur) var(--ease); }
+  .seg button + button { border-left: 1px solid var(--hairline); }
+  .seg button[aria-checked="true"] { background: var(--ink); color: var(--canvas); }
+  .seg button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; position: relative; }
+
+  .banner { border: 1px solid var(--hairline); background: var(--canvas-elevated); padding: var(--space-xs) var(--space-sm); margin-bottom: var(--space-sm); font-size: 13px; }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); }
+  .kpi-card { background: var(--canvas); padding: var(--space-sm); display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+  .kpi-card .eyebrow { margin: 0; display: flex; align-items: center; gap: var(--space-xxs); }
+  .kpi-value { font-size: 36px; font-weight: 500; line-height: 1; letter-spacing: -0.36px; }
+  .kpi-sub { color: var(--body); font-size: 13px; margin: 0; }
+  .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); flex: none; }
+
+  .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); margin-top: var(--space-md); }
+  .card { background: var(--canvas); padding: var(--space-sm) var(--space-sm) var(--space-xs); min-width: 0; grid-column: span 2; }
+  .card.s3 { grid-column: span 3; }
+  .card.s6 { grid-column: span 6; }
+  .card h3 { font-size: 16px; font-weight: 500; letter-spacing: 0.08px; margin: 0; }
+  .card .sub { color: var(--body); font-size: 12px; margin: var(--space-xxxs) 0 var(--space-xs); }
+  .chart { width: 100%; height: 240px; }
+  .chart.tall { height: 300px; }
+  .legend { display: flex; gap: var(--space-sm); color: var(--body); font-size: 12px; margin-bottom: var(--space-xxs); }
+  .legend i { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: var(--space-xxs); }
+
+  .rank { list-style: none; margin: 0; padding: 0 0 var(--space-xs); display: grid; gap: 12px; }
+  .rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-xxxs) var(--space-xs); }
+  .rank .name { font-size: 13px; overflow-wrap: anywhere; }  /* long labels wrap instead of being cut off */
+  .rank .val { font-size: 13px; color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rank .val b { color: var(--ink); font-weight: 600; margin-right: var(--space-xxs); }
+  .rank .bar { grid-column: 1 / -1; height: 4px; background: var(--hairline); }
+  .rank .bar i { display: block; height: 100%; background: var(--body); }
+  .rank li:first-child .bar i { background: var(--ink); }
+  .rank .empty { color: var(--body); font-size: 13px; display: block; }
+
+  @media (max-width: 1024px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .card, .card.s3 { grid-column: span 6; }
+  }
+  @media (max-width: 760px) {
+    .wrap { padding: 0 max(var(--space-xs), env(safe-area-inset-right)) 0 max(var(--space-xs), env(safe-area-inset-left)); }
+    .section { padding-top: var(--space-lg); }
+    .section-title { font-size: 22px; }
+    .tools { align-items: stretch; width: 100%; }
+    .seg { display: grid; }
+    .nav-right { gap: var(--space-xs); }
+    .kpi-value { font-size: 30px; }
+  }
+  @media (max-width: 480px) { .brand-text { display: none; } }
+</style>
+</head>
+<body>
+
+<nav class="top-nav">
+  <div class="wrap">
+    <a class="brand" href="/" id="brandHome"><img class="brand-flag" src="assets/flag-ge.svg" alt=""><span class="brand-text" data-i18n="nav.brandShort">Georgia Fuel</span></a>
+    <div class="nav-right">
+      <button type="button" class="text-button" id="forget" hidden data-i18n="stats.forget">Forget key</button>
+      <div class="lang-seg" id="langSeg" role="radiogroup" data-i18n-aria="nav.language" aria-label="Language">
+        <button type="button" role="radio" data-key="en" lang="en" aria-label="English">EN</button>
+        <button type="button" role="radio" data-key="ka" lang="ka" aria-label="ქართული">KA</button>
+        <button type="button" role="radio" data-key="ru" lang="ru" aria-label="Русский">RU</button>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<main class="wrap">
+
+  <!-- Key screen: nothing from the statistics is in this page until the right key is entered -->
+  <section class="gate" id="gate">
+    <p class="eyebrow" data-i18n="stats.eyebrow">Private</p>
+    <h1 class="section-title" data-i18n="stats.title">Visitor statistics</h1>
+    <form id="keyForm" autocomplete="off">
+      <input type="password" id="keyInput" name="stats-key" autocomplete="off" spellcheck="false" required
+             aria-label="Stats key" data-i18n-aria="stats.keyLabel">
+      <button type="submit" data-i18n="stats.keyOpen">Open</button>
+    </form>
+    <p class="error" id="keyError" role="alert"></p>
+    <p class="note" data-i18n="stats.keyNote">Saved in this browser only.</p>
+  </section>
+
+  <section class="section" id="dash" hidden>
+    <div class="section-head">
+      <div>
+        <p class="eyebrow" data-i18n="stats.eyebrow">Private</p>
+        <h1 class="section-title" data-i18n="stats.title">Visitor statistics</h1>
+      </div>
+      <div class="tools">
+        <div class="seg" id="range" role="radiogroup" aria-label="Period" data-i18n-aria="stats.range"></div>
+        <span class="updated" id="updated" aria-live="off"></span>
+      </div>
+    </div>
+    <div class="banner" id="banner" role="status" hidden></div>
+    <div class="kpi-grid" id="kpis"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+</main>
+
+<script src="stats.js"></script>
+</body>
+</html>

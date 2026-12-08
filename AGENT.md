@@ -32,7 +32,8 @@ A dashboard tracking live fuel prices for Georgia's five major fuel distributors
 A single static page: `index.html` (markup + CSS; its JavaScript lives in `app.js`, interface text in `i18n.js`: English, Georgian, Russian; Apache ECharts 6.1.0 via cdnjs, Inter via
 Google Fonts) reading `data/prices.js` and `data/history.js`, which a GitHub Action regenerates and
 commits; Apache Airflow on the user's PC (`airflow/`) starts that Action on schedule.
-No build step, no backend. Logos live in `assets/logos/`. All code lives in the git repo
+No build step. The only backend is the anonymous visit counter (2 Vercel Functions in `api/` + Upstash Redis, see
+"Visitor analytics" below; added 2026-12-08). Logos live in `assets/logos/`. All code lives in the git repo
 `Desktop\github\fuel_prices` (moved there 2026-10-11, from `Desktop\Fuel\fuel_prices`), pushed to the public GitHub repo
 `lukatcheishvili/fuel_prices` (branch `main`) and deployed on Vercel (team
 `lukatcheishvilis-projects`). `.vercelignore` keeps AGENT.md, DESIGN.md, README.md, scripts/ and
@@ -60,7 +61,49 @@ airflow/ off the public site.
 - **Mail spoofing**: georgiafuel.ge sends and receives no mail, so its DNS says so: TXT `v=spf1 -all`, `_dmarc`
   `v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s`, null MX (`0 .`). If mail is ever set up on the domain, change all three.
 - **Secrets** live only in git-ignored `.env` files and the Airflow Variable `github_token`; `.vercelignore` also excludes
-  `.env*`, so even a CLI deploy can't publish them.
+  `.env*`, so even a CLI deploy can't publish them. The analytics adds three Vercel environment variables (never in the
+  repo): `STATS_KEY`, `VISITOR_SALT` (both Sensitive) and the Redis REST pair `KV_REST_API_URL` / `KV_REST_API_TOKEN`
+  (set by the Upstash integration).
+
+### Visitor analytics (added 2026-12-08; user's choice: build our own instead of Vercel Web Analytics, whose screenshot was only demo data)
+Anonymous counts of live visitors, tab views, daily trend, referrers, countries, device, language, fuel picks, new vs returning,
+busiest hours, scroll depth, time on page and feature use, shown on the private page **`/stats`** (en/ka/ru, same look as the site).
+- **Flow**: `track.js` (loaded after `app.js`; `window.gfpTrack(type, value)`) -> `navigator.sendBeacon` POST `/api/collect`
+  (`api/collect.mjs`) -> Upstash Redis through its REST `/pipeline` with plain `fetch` (no SDK, no package.json). `/stats`
+  (`stats.html` + `stats.js`) -> `GET /api/stats` (`api/stats.mjs`, `Authorization: Bearer <STATS_KEY>`). Functions are `.mjs`
+  so they are ES modules without a package.json; `api/_shared.mjs` (leading `_` = not a route) holds every pure helper.
+- **Events** (whitelisted in `parseEvent`; anything else is dropped): `view` (on load: tab, device, language, referrer host,
+  new/returning, home-screen app), `tab`, `fuel` (hero fuel switch only), `feat` (card/self-service switches, language change,
+  settings change), `beat` (every 60 s while visible, max 30), `end` (once, when the page is first hidden: deepest section 1-5 and
+  visible seconds). Hooks in `app.js` are single `window.gfpTrack?.(...)` calls (tab click, hero fuel `onSelect`, the 4
+  `bindCardSwitch` callbacks (only when switched ON), `setLanguage`, `settingsChanged(fromLanguage)`; `setLanguage` calls
+  `settingsChanged(true)` so one language change is not counted twice).
+- **Storage** (key prefix `a:<VERCEL_ENV>:`, so preview/dev never mix with production): daily hash `d:<Tbilisi day>` with fields
+  `pv`, `tab:x`, `ref:host|direct`, `cc:GE`, `dev:`, `lang:`, `fuel:`, `feat:`, `nr:new|ret`, `h:HH`, `depth:n`, `t:bucket`; HyperLogLog
+  `uv:<day>` (unique visitors, union over a period with one `PFCOUNT`); hash `m:<day>` per-minute views; zset `live` (seen in the last 5
+  min). Days are Tbilisi dates (UTC+4, no DST). About 12 Redis commands per page view + 1 per heartbeat; `?live=1` costs 2-3 commands,
+  the period query 2 per day of range (61 at 30 days, 731 at 365), so watch the Upstash plan limit (free plan: 500K commands/month,
+  checked 2026-12-08). `stats.js` therefore refreshes only while someone uses the page: live numbers every 30 s until 10 minutes
+  pass without mouse/keyboard/touch, period numbers only on load, range change, and return after 5+ minutes (a first version polled
+  every 15 s / 5 min forever, which would have used the whole free quota in days when left open).
+- **Privacy**: no cookie, no raw IP, no cross-day ID: visitor = `sha256(VISITOR_SALT|day|ip|user-agent)` cut to 16 hex, new every day.
+  Skipped for Do Not Track / Global Privacy Control, `file://`, and the owner's browser (`stats.js` sets localStorage
+  `gfp.noTrack=1` when the key is accepted; "Forget key" clears it). `gfp.seen` (localStorage) only marks "has visited before".
+  The footnote says so (`foot.privacy`, 3 languages).
+- **Abuse rules** (`collect.mjs`; always answers 204 so it leaks nothing): drops non-allowed `Origin` (own hosts; localhost and
+  `*.vercel.app` only outside production), `Sec-Fetch-Site` other than same-origin, bot/empty user agents (this also drops headless
+  Chrome), bodies over 1 KB, and any value outside the whitelists. `stats` compares the key in constant time (`keyMatches`); an
+  unset `STATS_KEY` keeps it closed. `vercel.json`: `X-Robots-Tag: noindex` on `/stats` and `/api/*`, rewrite `/stats` ->
+  `/stats.html`; `robots.txt` disallows both. The CSP is unchanged (`connect-src 'self'` already covers `/api`).
+- **Known limits (shortcuts)**: `end` is sent once per page load, so someone who hides the tab early and comes back is counted
+  as a short visit; unlisted `ref` hosts are unbounded in number (a spoofing script behind a valid Origin could add fields, so keep the
+  Firewall rate limit on `/api/collect`); beacon-based counting misses visitors without JavaScript (scrapers), so server-side
+  request logs in Vercel remain the source for bot traffic.
+- **Local testing without Vercel**: `node --test scripts/test_analytics.mjs` (15 unit + write/read round trip), and
+  `SEED=1 node scripts/dev_server.mjs [port]` serves the site with the `vercel.json` headers (CSP enforced), runs the real handlers
+  over an in-memory Redis (`scripts/fake_redis.mjs`) and fills 60 days of made-up traffic; stats key `devkey`;
+  `DEBUG_COLLECT=1` logs every beacon and Redis command. Headless Chrome needs `--user-agent=` as a launch flag in tests, because
+  puppeteer's `setUserAgent` does not reach requests sent while a page unloads (the `end` beacon then looks like a bot and is dropped).
 
 **The user drives a diesel car.** The diesel view is the most important thing on the page and
 must always stay at the very top.
@@ -577,6 +620,12 @@ Sections are separated by `xl` (64px). Max content width 1280px. Page gutter 32p
   should appear on the diesel podium at all.
 - [x] Visual design pass. Done 2026-10-03 with the Ferrari design system (see above).
 - [x] (Done 2026-10-04.) Historical price tracking: 5-year charts from `data/history.js`.
+- [ ] **Visitor analytics go-live** (code finished 2026-12-08, nothing deployed yet). User steps: (1) create the Upstash Redis store
+  in Vercel (Storage -> Upstash for Redis, free plan) connected to `georgia-fuel-prices` for Production + Preview; (2) add the
+  Sensitive env vars `STATS_KEY` and `VISITOR_SALT` (random 32-byte base64url strings) for Production + Preview; (3) approve the push;
+  (4) install the Vercel CLI and add Firewall rate limits (`/api/collect` 120/min per IP, `/api/stats` 20/min per IP, then
+  `vercel firewall publish`); (5) after the first deploy check that the functions run as `.mjs` without a package.json (if not, add
+  `{"private":true,"type":"module"}`), that `/stats` accepts the key, and that real visits appear.
 - [ ] Optional: a card-level selector (entry / top level) for the loyalty switches, or extend
   card prices to the KPI cards and price board (currently podium + gap charts).
 - [x] (Done 2026-10-04.) `scripts/build_history.py` runs in the same workflow as the price update.

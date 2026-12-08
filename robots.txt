@@ -25,3 +25,6 @@ Disallow: /
 # page's JavaScript, and without the data files they would index an empty dashboard.
 User-agent: *
 Allow: /
+# The private statistics page and the visit-counting API are not for search results.
+Disallow: /stats
+Disallow: /api/

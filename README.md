@@ -35,6 +35,9 @@ index.html                    the dashboard (markup and CSS)
 app.js                        the dashboard's JavaScript
 i18n.js                       interface text in English, Georgian and Russian
 vercel.json                   security headers (Content-Security-Policy etc.) served by Vercel
+track.js                      anonymous visit counting (no cookies), sends to api/collect
+api/collect.mjs, api/stats.mjs, api/_shared.mjs   the two Vercel Functions (receive visits / read the numbers) + shared helpers
+stats.html, stats.js          private visitor statistics page (/stats), protected by a secret key
 assets/                       favicon, flag, company logos
 data/prices.js                current prices (updated four times a day)
 data/history.js               5-year daily price history (generated)
