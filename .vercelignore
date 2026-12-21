@@ -8,6 +8,7 @@ DESIGN.md
 README.md
 scripts/
 airflow/
+aws/
 *.py
 .env*
 .github/

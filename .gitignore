@@ -14,3 +14,7 @@ airflow/config/airflow.cfg
 
 # Claude Code: personal settings (model routing) stay on this machine
 .claude/settings.local.json
+
+# AWS Lambda build output (aws/)
+aws/build/
+aws/function.zip
