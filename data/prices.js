@@ -295,7 +295,7 @@ window.fuelPrices = {
     "selfService": null
    },
    "extras": [],
-   "checkedAt": "2026-12-27T15:10+04:00"
+   "checkedAt": "2026-12-26T20:51+04:00"
   }
  }
 };
