@@ -5,7 +5,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 // ---------- whitelists: the ONLY values the endpoint will ever store ----------
 export const FUEL_KEYS = ["bestDiesel", "euroDiesel", "super", "premium", "petrol"];  // = FUEL_KEYS in app.js
-export const TABS = ["dashboard", "sources", "settings"];
+export const TABS = ["dashboard", "sources", "map", "settings"];
 export const LANGS = ["en", "ka", "ru"];
 export const DEVICES = ["phone", "tablet", "desktop"];
 export const FEATURES = ["card_hero", "self_hero", "card_gap", "self_gap", "lang_change", "settings_change", "standalone"];

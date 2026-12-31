@@ -925,6 +925,7 @@ function settingsChanged(fromLanguage) {
   renderPodium();
   if (gapPanels.length) updateGapCharts();
   renderLoyalty();
+  window.gfpMap?.relabel();  // map.js: texts and the loyalty-card line follow the language and card levels
 }
 
 // A changed setting also applies right away, not only on the next visit: the dashboard switches to the
@@ -1079,6 +1080,7 @@ document.querySelectorAll(".tab-button").forEach(btn => {
     const show = () => {
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p === to));
       window.dispatchEvent(new Event("resize"));  // charts measure their now-visible size
+      if (to.id === "tab-map") window.gfpMap?.show();  // map.js: builds the map on first view, re-measures later
       if (!reducedMotion()) {
         to.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }],
                    { duration: MOTION.slow, easing: MOTION.ease });

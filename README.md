@@ -17,6 +17,8 @@ whatever fuel they use.
 - **Five years of prices:** daily price history per fuel (cheapest-to-priciest band plus the
   average).
 - **Sources:** a link to every official page the numbers come from.
+- **Map:** every Wissol, SOCAR, Gulf, Lukoil and Rompetrol station on a map, each with its company logo. Hover a pin (tap on a phone) for that company's prices,
+  click for details and directions; filter by network; a button returns to the whole-country view. The map library loads only when the tab is opened.
 - **Settings:** pick your default fuel and your loyalty card level at each company (for example
   SOCAR 150+ L or Wissol Gold), and choose whether the dashboard opens with your card prices on.
   Saved in your browser (localStorage); nothing is sent anywhere.
@@ -33,6 +35,7 @@ in [`DESIGN.md`](DESIGN.md).
 ```
 index.html                    the dashboard (markup and CSS)
 app.js                        the dashboard's JavaScript
+map.js                        the Map tab (MapLibre GL + OpenFreeMap tiles, loaded on first view)
 i18n.js                       interface text in English, Georgian and Russian
 vercel.json                   security headers (Content-Security-Policy etc.) served by Vercel
 track.js                      anonymous visit counting (no cookies), sends to api/collect
@@ -41,10 +44,13 @@ stats.html, stats.js          private visitor statistics page (/stats), protecte
 assets/                       favicon, flag, company logos
 data/prices.js                current prices (updated four times a day)
 data/history.js               5-year daily price history (generated)
+data/stations.js              fuel station positions (OpenStreetMap, ODbL), refreshed monthly
 scripts/update_prices.py      reads the five official price pages (pump and self-service prices) -> data/prices.js
 scripts/build_history.py      rebuilds data/history.js from the companies' official archives
+scripts/update_stations.py    reads the stations' positions from OpenStreetMap -> data/stations.js (positions and brand only)
 scripts/requirements.txt      the scripts' one dependency, pinned by version and hash
 .github/workflows/update-prices.yml   runs both scripts and commits the new data
+.github/workflows/update-stations.yml monthly: refreshes data/stations.js
 airflow/                   Apache Airflow (Docker) that starts the workflow on schedule
 AGENT.md                   project notes, decisions and log (read this first when contributing)
 DESIGN.md                  full design system reference

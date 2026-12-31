@@ -55,7 +55,7 @@ const handlers = { "/api/collect": await import("../api/collect.mjs"), "/api/sta
 const globalHeaders = JSON.parse(await readFile(path.join(root, "vercel.json"), "utf8")).headers[0].headers;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
   ".webmanifest": "application/manifest+json", ".txt": "text/plain; charset=utf-8", ".json": "application/json" };
-const PUBLIC = /^\/(index\.html|stats\.html|app\.js|i18n\.js|stats\.js|track\.js|robots\.txt|site\.webmanifest|assets\/.+|data\/.+)$/;
+const PUBLIC = /^\/(index\.html|stats\.html|app\.js|map\.js|i18n\.js|stats\.js|track\.js|robots\.txt|site\.webmanifest|assets\/.+|data\/.+)$/;
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);

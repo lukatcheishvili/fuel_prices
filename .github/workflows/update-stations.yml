@@ -1,0 +1,50 @@
+name: Update station map
+
+# Refreshes data/stations.js (where the fuel stations are, from OpenStreetMap) once a month; stations change slowly,
+# so this stays separate from the four-times-a-day price job. Every push to main redeploys the site on Vercel.
+# A failed read keeps the old file (warning); the run only turns red when the file is missing or older than 70 days.
+on:
+  schedule:
+    - cron: "23 3 3 * *"   # the 3rd of each month, 07:23 Tbilisi
+  workflow_dispatch:        # "Run workflow" button
+
+permissions:
+  contents: write  # to commit data/stations.js
+
+concurrency:
+  group: update-stations
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to a commit, not a tag (same pins as update-prices.yml).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Read the stations
+        run: python scripts/update_stations.py   # standard library only, nothing to install
+
+      - name: Commit and push the new data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/stations.js
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "Update station map $(TZ=Asia/Tbilisi date '+%Y-%m-%d') (OpenStreetMap)"
+          # The price jobs push to main too: replay this commit on top of theirs, and retry if a push lands in between.
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            echo "push attempt $i failed, retrying"; sleep 5
+          done
+          exit 1
