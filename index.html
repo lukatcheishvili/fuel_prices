@@ -30,6 +30,8 @@
 <script src="data/history.js"></script>
 <!-- Fuel station positions (window.fuelStations), generated monthly by scripts/update_stations.py from OpenStreetMap -->
 <script src="data/stations.js"></script>
+<!-- EV charging stations and prices per kWh (window.evData), refreshed daily by scripts/update_ev.py -->
+<script src="data/ev.js"></script>
 <!-- Interface text in English, Georgian and Russian (window.I18N) -->
 <script src="i18n.js"></script>
 <style>
@@ -929,6 +931,20 @@
   }
   .footnote strong { color: var(--ink); font-weight: 600; }
 
+  /* ---------- Electricity (EV charging): the Fuel tab's podium, cards and table, plus the parts of its own ---------- */
+  .fuel-switch.ev-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 320px); }
+  .ev-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .ev-more { color: var(--body); font-size: 13px; margin: var(--space-xs) 0 0; }
+  .ev-gaps { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); }
+  .ev-gap-card { background: var(--canvas); padding: var(--space-sm); }
+  .ev-gap-card .eyebrow { margin: 0 0 var(--space-xs); }
+  .ev-gap-row { display: grid; grid-template-columns: minmax(90px, 140px) 1fr 52px; align-items: center; gap: var(--space-xs); min-height: 40px; font-size: 13px; }
+  .ev-gap-row .val { text-align: right; font-variant-numeric: tabular-nums; }
+  .ev-track { position: relative; height: 2px; margin: 0 5px; }
+  .ev-stem { position: absolute; left: 0; top: 0; height: 2px; background: var(--stem); }
+  .ev-dot { position: absolute; top: -4px; width: 10px; height: 10px; border-radius: 9999px; background: var(--body); transform: translateX(-5px); }
+  .ev-gap-row.low .ev-dot { background: var(--primary); }   /* the one red mark: cheapest */
+
   /* ---------- Map ---------- */
   .map-card { display: grid; grid-template-columns: 1fr 360px; height: 700px; border: 1px solid var(--hairline); position: relative; background: var(--map-water); }
   .map-canvas { min-width: 0; height: 100%; position: relative; }
@@ -1066,6 +1082,10 @@
     .fuel-switch button:nth-child(3) { border-left: none; }
     .fuel-switch button:nth-child(n+3) { border-top: 1px solid var(--hairline); }
     .fuel-switch.mobile-switch { display: grid; margin-bottom: var(--space-xs); }
+    .fuel-switch.ev-switch { width: 100%; grid-template-columns: repeat(2, 1fr); }
+    .fuel-switch.ev-switch button { grid-column: auto; border-top: none; }
+    .kpi-grid.ev-grid { grid-template-columns: 1fr; }
+    .ev-gaps { grid-template-columns: 1fr; }
     /* The language switch stays one row of three. */
     .settings-block .fuel-switch.lang-switch { width: 100%; grid-template-columns: repeat(3, 1fr); }
     .fuel-switch.lang-switch button { grid-column: auto; border-top: none; }
@@ -1145,14 +1165,6 @@
     .tabs { gap: 10px; }
     .nav-right { gap: 8px; }
   }
-  /* Three tabs (Dashboard, Sources, Map) + two icons on a phone: the labels scale smoothly with the screen width (10 px at 320, 13 px from ~425),
-     so there is no width at which they overflow; Russian ("ИСТОЧНИКИ") is the widest and scales a little smaller. */
-  @media (max-width: 480px) {
-    .tab-button { font-size: clamp(10px, 3.05vw, 13px); letter-spacing: 0.03em; }
-    .tab-button:lang(ru) { font-size: clamp(9px, 2.7vw, 12px); letter-spacing: 0.01em; }
-    .tabs { gap: clamp(8px, 2.6vw, 16px); }
-  }
-  @media (max-width: 340px) { .tabs { gap: 6px; } }   /* 320 px touch screens: the 44 px icon targets need the last few pixels */
   /* Small phones: the card line drops the word "Card" so "−0.15 · pump 4.94" fits beside the price. */
   @media (max-width: 380px) {
     .podium-card .card-word { display: none; }
@@ -1166,6 +1178,22 @@
   @media (max-width: 380px) {
     .podium-product .badge { padding: 2px 6px; letter-spacing: 0.4px; }
     .podium-gap .badge { padding: 2px 6px; }  /* a longer "Cheapest" word (e.g. Georgian) must not squeeze the product name */
+  }
+  /* Four tabs + settings + language do not fit one row on phones and small tablets (Russian is the widest): the tabs get their own
+     full-width row under the brand and the language button. Kept after the other nav rules, which it overrides. */
+  @media (max-width: 900px) {
+    .top-nav { height: auto; }
+    .top-nav .wrap { height: auto; flex-wrap: wrap; row-gap: 0; }
+    .nav-right { display: contents; }
+    .brand { height: 52px; }
+    .brand-text, .brand-text:lang(ru) { display: inline; }   /* there is room for the name again */
+    .lang-picker { height: 52px; margin-left: auto; }
+    .tabs { order: 3; width: 100%; height: 44px; justify-content: space-between; gap: var(--space-xxs); }
+    .tab-button { font-size: 12px; letter-spacing: 0.3px; }
+  }
+  @media (max-width: 360px) {
+    .tabs { gap: 4px; }
+    .tab-button { font-size: 11px; letter-spacing: 0.1px; }
   }
   /* The smallest phones (320px): tighter podium so product names and octane/cetane fit uncut. */
   @media (max-width: 340px) {
@@ -1234,7 +1262,8 @@
     <a class="brand" href="./" id="brandHome" aria-label="Georgia Fuel Prices, go to dashboard" data-i18n-aria="nav.brandAria"><img class="brand-flag" src="assets/flag-ge.svg" alt=""><span class="brand-text"><span data-i18n="nav.brandShort">Georgia Fuel</span><span class="brand-name-long" data-i18n="nav.brandLong"> Prices</span></span></a>
     <div class="nav-right">
     <div class="tabs" role="tablist">
-      <button class="tab-button active" data-tab="dashboard" role="tab" aria-selected="true" data-i18n="nav.dashboard">Dashboard</button>
+      <button class="tab-button active" data-tab="dashboard" role="tab" aria-selected="true" data-i18n="nav.dashboard">Fuel</button>
+      <button class="tab-button" data-tab="electricity" role="tab" aria-selected="false" data-i18n="nav.electricity">Electricity</button>
       <button class="tab-button" data-tab="sources" role="tab" aria-selected="false" data-i18n="nav.sources">Sources</button>
       <button class="tab-button" data-tab="map" role="tab" aria-selected="false" data-i18n="nav.map">Map</button>
       <button class="tab-button" data-tab="settings" role="tab" aria-selected="false" aria-label="Settings" title="Settings" data-i18n-aria="nav.settings" data-i18n-title="nav.settings"><svg class="tab-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
@@ -1354,6 +1383,41 @@
     </section>
 
     <p class="footnote" id="dashFootnote"></p>
+  </div>
+
+  <div class="tab-panel" id="tab-electricity">
+    <section class="hero" aria-labelledby="evTitle">
+      <p class="eyebrow" id="evEyebrow"></p>
+      <div class="hero-head">
+        <h1 class="hero-title" id="evTitle"></h1>
+        <div class="fuel-switch ev-switch" id="evSwitch" role="radiogroup" aria-label="Charging type" data-i18n-aria="ev.switchAria"></div>
+      </div>
+      <div class="hero-sub"><p class="hero-meta" id="evMeta"></p></div>
+      <div class="podium" id="evPodium"></div>
+    </section>
+
+    <section class="section" aria-labelledby="evNetTitle">
+      <div class="section-head"><div>
+        <h2 class="section-title" id="evNetTitle" data-i18n="ev.netTitle">Charging networks</h2>
+        <p class="section-sub" data-i18n="ev.netSub">Price per kWh as each network publishes it.</p>
+      </div></div>
+      <div class="kpi-grid ev-grid" id="evCards"></div>
+      <p class="ev-more" id="evMore"></p>
+    </section>
+
+    <section class="section" aria-labelledby="evGapTitle">
+      <div class="section-head"><div>
+        <h2 class="section-title" id="evGapTitle" data-i18n="gap.title">How much more the others cost</h2>
+        <p class="section-sub" data-i18n="ev.gapSub">Each network's price per kWh, measured from the cheapest.</p>
+      </div></div>
+      <div class="ev-gaps" id="evGaps"></div>
+    </section>
+
+    <section class="section" aria-labelledby="evTableTitle">
+      <div class="section-head"><div><h2 class="section-title" id="evTableTitle" data-i18n="ev.tableTitle">Every price in one table</h2></div></div>
+      <div class="table-scroll"><table class="board stack" id="evTable"></table></div>
+    </section>
+    <p class="footnote" id="evFoot"></p>
   </div>
 
   <div class="tab-panel" id="tab-sources">
@@ -1481,6 +1545,8 @@
 </main>
 
 <script src="app.js"></script>
+<!-- Electricity tab (EV charging); also gives the map its charging stations -->
+<script src="electric.js"></script>
 <!-- Map tab: loads MapLibre only when the tab is first opened -->
 <script src="map.js"></script>
 <!-- Anonymous visit counting (no cookies); see api/collect.mjs -->

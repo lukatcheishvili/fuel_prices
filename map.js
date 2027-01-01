@@ -3,6 +3,7 @@
 // LOGOS, fmt, formatDate, token). MapLibre itself (about 1 MB) is only fetched when the tab is opened for the first time,
 // so the dashboard costs nothing and no map server is contacted before that.
 // Station data: data/stations.js (positions only, from OpenStreetMap), built by scripts/update_stations.py.
+// EV charging stations come from electric.js (window.gfpEV, data/ev.js) and show as one more network, "EV", with a bolt pin.
 (() => {
   const MAPLIBRE = {  // pinned version + Subresource Integrity, like ECharts in index.html
     js: "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.2/maplibre-gl.js",
@@ -12,14 +13,23 @@
   };
   const STYLE_URL = "https://tiles.openfreemap.org/styles/dark";   // vector tiles + labels; restyled below with the site tokens
   const GEORGIA = [[40.0, 41.05], [46.75, 43.65]];                 // default view: the whole country
-  const BRANDS = Object.keys(LOGOS);
+  const FUEL_BRANDS = Object.keys(LOGOS);
+  const EV = (window.gfpEV && window.gfpEV.stations) || [];   // already validated by electric.js
+  const BRANDS = EV.length ? [...FUEL_BRANDS, "EV"] : FUEL_BRANDS;
+  const icon = b => (b === "EV" ? "assets/logos/ev.svg" : LOGOS[b]);
 
   // Only well-formed rows with a known brand are used (the data file is generated, but never trust it blindly).
   const rawStations = window.fuelStations && window.fuelStations.stations;
   const ST = (Array.isArray(rawStations) ? rawStations : [])
-    .filter(s => Array.isArray(s) && s.length === 3 && Number.isFinite(s[0]) && Number.isFinite(s[1]) && BRANDS.includes(s[2]));
+    .filter(s => Array.isArray(s) && s.length === 3 && Number.isFinite(s[0]) && Number.isFinite(s[1]) && FUEL_BRANDS.includes(s[2]));
+  const fuelCount = ST.length;
+  EV.forEach((e, k) => ST.push([e.lat, e.lon, "EV", k]));   // rows: [lat, lon, network, index into EV]
   const generated = (window.fuelStations && /^\d{4}-\d{2}-\d{2}$/.test(window.fuelStations.generated)) ? window.fuelStations.generated : null;
   const countOf = b => ST.filter(s => s[2] === b).length;
+  const evOf = i => EV[ST[i][3]];
+  const nameOf = i => (ST[i][2] !== "EV" ? ST[i][2] : evOf(i).op === "Other" ? t("map.charger") : evOf(i).op);
+  const kindOf = i => t(ST[i][2] === "EV" ? "map.charger" : "map.station");
+  const netLabel = b => (b === "EV" ? t("map.ev") : b);
 
   const $ = id => document.getElementById(id);
   // Reject after `ms` so a hung CDN or tile host ends in the error message instead of "Loading the map..." forever.
@@ -53,8 +63,15 @@
     const name = c.levels.length > 1 ? `${cardName(c)} ${levelLabel(c, c.level)}` : cardName(c);
     return t("map.card", { card: name, discount: fmt(c.discount) });
   }
-  const headHTML = brand => `<div class="map-head"><img src="${LOGOS[brand]}" alt=""><div><b>${brand}</b><span>${t("map.station")}</span></div></div>`;
-  const cardHTML = i => `${headHTML(ST[i][2])}${pricesHTML(ST[i][2])}<p class="map-cardline">${cardLine(ST[i][2])}</p>`;
+  const headHTML = i => `<div class="map-head"><img src="${icon(ST[i][2])}" alt=""><div><b>${nameOf(i)}</b><span>${nameOf(i) === kindOf(i) ? t("map.ev") : kindOf(i)}</span></div></div>`;
+  // Fuel station: today's five prices and the loyalty-card line. Charging station: power, connectors, price per kWh.
+  function bodyHTML(i, heading) {
+    if (ST[i][2] !== "EV") return `${heading ? `<p class="map-prices-title">${t("map.pricesToday")}</p>` : ""}${pricesHTML(ST[i][2])}<p class="map-cardline">${cardLine(ST[i][2])}</p>`;
+    const s = evOf(i), note = window.gfpEV.note(s.op);
+    return `<ul class="map-prices">` + window.gfpEV.stationRows(s).map(([label, value, low]) => `<li class="${low ? "low" : ""}"><span>${label}</span><b>${value}</b></li>`).join("") +
+      `</ul>${note ? `<p class="map-cardline">${note}</p>` : ""}`;
+  }
+  const cardHTML = i => headHTML(i) + bodyHTML(i, false);
 
   // ---------- side panel (works without the map: the list is the accessible alternative to the pins) ----------
   function inView() {
@@ -68,7 +85,7 @@
     const v = inView();
     $("mapCount").textContent = ST.length ? t(state.map ? "map.inView" : "map.total", { n: v.length }) : "";
     list.innerHTML = v.slice(0, 40).map(x => `
-      <button type="button" class="map-st" data-i="${x.i}"><img src="${LOGOS[x.s[2]]}" alt=""><span><b>${x.s[2]}</b><small>${t("map.station")}</small></span>
+      <button type="button" class="map-st" data-i="${x.i}"><img src="${icon(x.s[2])}" alt=""><span><b>${nameOf(x.i)}</b><small>${kindOf(x.i)}</small></span>
         <span class="km">${t("map.km", { d: x.d < 10 ? x.d.toFixed(1) : Math.round(x.d) })}</span></button>`).join("")
       || `<p class="empty">${t(ST.length ? "map.empty" : "map.noData")}</p>`;
     if (v.length > 40) list.insertAdjacentHTML("beforeend", `<p class="empty">${t("map.showing", { n: 40 })}</p>`);
@@ -78,15 +95,15 @@
     if (state.selected == null) {
       side.innerHTML = `
         <div class="map-block"><p class="eyebrow">${t("map.networks")}</p><ul class="map-nets">` + BRANDS.map(b => `
-          <li><button type="button" class="map-net" data-b="${b}" aria-pressed="${state.active.has(b)}" aria-label="${t("map.toggle", { name: b })}">
-            <span class="box"></span><img src="${LOGOS[b]}" alt=""><span class="name">${b}</span><span class="n">${countOf(b)}</span></button></li>`).join("") + `</ul></div>
+          <li><button type="button" class="map-net" data-b="${b}" aria-pressed="${state.active.has(b)}" aria-label="${t("map.toggle", { name: netLabel(b) })}">
+            <span class="box"></span><img src="${icon(b)}" alt=""><span class="name">${netLabel(b)}</span><span class="n">${countOf(b)}</span></button></li>`).join("") + `</ul></div>
         <div class="map-listhead"><p class="eyebrow"><span>${t("map.nearest")}</span><span id="mapCount"></span></p></div>
         <div class="map-list" id="mapList" role="group" aria-label="${t("map.list")}"></div>`;
       renderList();
     } else {
       const s = ST[state.selected];
       side.innerHTML = `<div class="map-detail"><button type="button" class="map-back">${t("map.back")}</button>
-        ${headHTML(s[2])}<p class="map-prices-title">${t("map.pricesToday")}</p>${pricesHTML(s[2])}<p class="map-cardline">${cardLine(s[2])}</p>
+        ${headHTML(state.selected)}${bodyHTML(state.selected, true)}
         <a class="map-open" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${s[0]},${s[1]}">${t("map.directions")}</a></div>`;
     }
   }
@@ -101,7 +118,7 @@
     }
     renderSide();
     if (!canHover) (i != null ? $("mapSide") : $("mapCanvas")).scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });   // phones: details sit below the map; going back shows the map again
-    announce(i != null ? `${ST[i][2]} · ${t("map.station")}` : t(state.map ? "map.inView" : "map.total", { n: inView().length }));
+    announce(i != null ? `${nameOf(i)} · ${kindOf(i)}` : t(state.map ? "map.inView" : "map.total", { n: inView().length }));
     if (opts.focus) {  // keyboard users: land on the back button, and return to the list item on the way back
       const el = i != null ? document.querySelector(".map-back") : document.querySelector(`.map-st[data-i="${prev}"]`) || document.querySelector(".map-net");
       if (el) el.focus({ preventScroll: true });
@@ -205,7 +222,7 @@
       resolve(x.getImageData(0, 0, S, S));
     };
     img.onerror = reject;
-    img.src = LOGOS[brand];
+    img.src = icon(brand);
   });
   const controlTitles = () => {
     const set = (sel, text) => document.querySelectorAll(`#mapCanvas ${sel}`).forEach(b => { b.title = text; b.setAttribute("aria-label", text); });
@@ -285,7 +302,7 @@
   }
 
   function text() {
-    $("mapSub").textContent = ST.length ? t(canHover ? "map.sub" : "map.subTouch", { n: ST.length }) : t("map.noData");   // phones have no hover: they tap
+    $("mapSub").textContent = ST.length ? t(canHover ? "map.sub" : "map.subTouch", { n: fuelCount, m: EV.length }) : t("map.noData");   // phones have no hover: they tap
     $("mapFoot").textContent = t("map.foot", { date: generated ? formatDate(generated) : "–" });
     $("mapCanvas").setAttribute("aria-label", t("map.title"));
   }

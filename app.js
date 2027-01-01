@@ -925,6 +925,7 @@ function settingsChanged(fromLanguage) {
   renderPodium();
   if (gapPanels.length) updateGapCharts();
   renderLoyalty();
+  window.gfpEV?.relabel();   // electric.js: the Electricity tab follows the language
   window.gfpMap?.relabel();  // map.js: texts and the loyalty-card line follow the language and card levels
 }
 
