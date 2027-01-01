@@ -944,6 +944,7 @@
   .ev-stem { position: absolute; left: 0; top: 0; height: 2px; background: var(--stem); }
   .ev-dot { position: absolute; top: -4px; width: 10px; height: 10px; border-radius: 9999px; background: var(--body); transform: translateX(-5px); }
   .ev-gap-row.low .ev-dot { background: var(--primary); }   /* the one red mark: cheapest */
+  @media (max-width: 1024px) { #evPodium .podium-product .d-only { display: none; } #evPodium .podium-product .m-only { display: inline; } }
 
   /* ---------- Map ---------- */
   .map-card { display: grid; grid-template-columns: 1fr 360px; height: 700px; border: 1px solid var(--hairline); position: relative; background: var(--map-water); }

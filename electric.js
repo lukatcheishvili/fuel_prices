@@ -40,12 +40,13 @@
   const isCheapest = (op, type) => ranked(type).some(r => r.op === op && r.rank === 1);
 
   const meta = r => [t("ev.stations", { n: r.count }), r.maxKw ? t("ev.upTo", { kw: r.maxKw }) : ""].filter(Boolean).join(" · ");
-  function note(op, type) {
-    const p = prices[op];
+  // short = the phone wording, so nothing is cut off in the narrow podium rows
+  function note(op, type, short) {
+    const p = prices[op], s = short ? "Short" : "";
     if (!p) return "";
-    if (op === "Electrify Georgia") return t("ev.noteFrom");
-    if (type === "dc" && p.dcMax && p.dcMax > p.dc) return t("ev.noteRange", { max: fmt(p.dcMax) });
-    if (p.sub) return t("ev.noteSub", { price: fmt(p.sub) });
+    if (op === "Electrify Georgia") return t(`ev.noteFrom${s}`);
+    if (type === "dc" && p.dcMax && p.dcMax > p.dc) return t(`ev.noteRange${s}`, { max: fmt(p.dcMax) });
+    if (p.sub) return t(`ev.noteSub${s}`, { price: fmt(p.sub) });
     return "";
   }
 
@@ -66,8 +67,8 @@
         <img class="logo" src="${ICON}" alt="">
         <div class="podium-info">
           <div class="podium-company">${r.op}</div>
-          <div class="podium-product"><span class="product-name">${meta(r)}</span></div>
-          <div class="podium-card" title="${note(r.op, type)}">${note(r.op, type)}</div>
+          <div class="podium-product"><span class="product-name"><span class="d-only">${meta(r)}</span><span class="m-only">${r.maxKw ? t("ev.upTo", { kw: r.maxKw }) : t("ev.stations", { n: r.count })}</span></span></div>
+          <div class="podium-card" title="${note(r.op, type)}"><span class="d-only">${note(r.op, type)}</span><span class="m-only">${note(r.op, type, true)}</span></div>
         </div>
         <div class="podium-price">
           <div class="value"><span class="num">${fmt(r.price)}</span><span class="currency">₾</span></div>
