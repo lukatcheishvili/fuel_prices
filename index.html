@@ -49,7 +49,7 @@
     --switch-track: rgba(255, 255, 255, 0.2); /* project addition: loyalty switch track (#fff3) */
     /* project additions: the map's neutral base colours (map.js reads them), a step apart so land, water and roads separate without any colour */
     --map-land: #1b1b1b; --map-park: #1d1d1d; --map-water: #0d0d0d; --map-building: #202020;
-    --map-road: #2a2a2a; --map-road-major: #3a3a3a; --map-label: #7a7a7a;
+    --map-road: #2a2a2a; --map-road-major: #3a3a3a; --map-label: #8a8a8a; --map-scrim: rgba(24, 24, 24, 0.82);
 
     --font: 'Inter', 'Noto Sans Georgian', -apple-system, system-ui, sans-serif;
 
@@ -946,7 +946,7 @@
   .map-net .box { width: 14px; height: 14px; border: 1px solid var(--body); flex: none; position: relative; }
   .map-net[aria-pressed="true"] .box { background: var(--ink); border-color: var(--ink); }
   .map-net[aria-pressed="true"] .box::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--canvas); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-  .map-net[aria-pressed="false"] img, .map-net[aria-pressed="false"] .name, .map-net[aria-pressed="false"] .n { opacity: 0.4; }
+  .map-net[aria-pressed="false"] img, .map-net[aria-pressed="false"] .name, .map-net[aria-pressed="false"] .n { opacity: 0.55; }
   .map-listhead { padding: 16px 20px 6px; }
   .map-list { flex: 1; overflow-y: auto; min-height: 0; padding: 0 20px 16px; scrollbar-width: thin; scrollbar-color: var(--stem) transparent; }
   .map-list .empty { color: var(--body); font-size: 13px; margin: 12px 0 0; }
@@ -970,7 +970,7 @@
   .map-prices li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--stem); font-size: 13px; color: var(--body-on-elevated); }
   .map-prices li b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; font-size: 14px; }
   .map-prices li.low b::before { content: ""; display: inline-block; width: 7px; height: 7px; background: var(--primary); margin-right: 8px; }   /* the one red mark: cheapest */
-  .map-prices li.na b { color: var(--muted); font-weight: 400; }
+  .map-prices li.na b { color: var(--body-on-elevated); font-weight: 400; }   /* 4.5:1 or better on the card and on the panel */
   .map-prices-title { margin: 14px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; color: var(--body-on-elevated); }
   .map-prices-title + .map-prices { margin-top: 8px; }
   .map-cardline { margin: 12px 0 0; font-size: 12px; color: var(--body-on-elevated); }
@@ -982,13 +982,14 @@
   .map-canvas .maplibregl-ctrl-icon { filter: invert(1); }
   .map-canvas .maplibregl-ctrl-group button.map-recenter { display: grid; place-items: center; color: var(--ink); }
   .map-canvas .maplibregl-ctrl-group button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
-  /* MapLibre's own stylesheet loads after this one and styles the open attribution box white with rounded corners: the extra class wins the tie */
-  .map-canvas .maplibregl-ctrl-attrib, .map-canvas .maplibregl-ctrl-attrib.maplibregl-compact, .map-canvas .maplibregl-ctrl-attrib.maplibregl-compact-show { background: rgba(24, 24, 24, 0.82); color: var(--body); border-radius: 0; }   /* canvas at 82 % */
+  /* map.js inserts MapLibre's stylesheet at the START of <head>, so these rules (later in the document) win every tie */
+  .map-canvas .maplibregl-ctrl-attrib { background: var(--map-scrim); color: var(--body); border-radius: 0; }
   .map-canvas .maplibregl-ctrl-attrib a { color: var(--body-on-elevated); }
-  .map-canvas .maplibregl-ctrl-attrib.maplibregl-compact-show { padding: 2px 28px 2px 8px; }
-  .map-canvas .maplibregl-cooperative-gesture-screen { background: rgba(24, 24, 24, 0.82); font-family: var(--font); font-size: 14px; }
-  .map-canvas .maplibregl-ctrl-attrib-button { filter: invert(1); }
+  .map-canvas .maplibregl-ctrl-attrib-button { filter: invert(1); border-radius: 0; }
   .map-canvas .maplibregl-ctrl-scale { background: transparent; color: var(--body-on-elevated); border-color: var(--body-on-elevated); }
+  .map-canvas .maplibregl-cooperative-gesture-screen { background: var(--map-scrim); font-family: var(--font); font-size: 14px; }
+  .map-canvas .maplibregl-ctrl button:focus, .map-canvas .maplibregl-ctrl-attrib-button:focus { box-shadow: none; }   /* no blue glow (MapLibre draws one) */
+  .map-canvas .maplibregl-ctrl button:focus-visible, .map-canvas .maplibregl-ctrl-attrib-button:focus-visible { box-shadow: none; outline: 2px solid var(--ink); outline-offset: -2px; }
   /* price card shown on hover: above every pin and label, ignores the pointer so it never steals the hover */
   .map-canvas .map-hover { z-index: 30; pointer-events: none; }
   .map-canvas .map-hover .maplibregl-popup-content { background: var(--canvas-elevated); border: 1px solid var(--stem); border-radius: 0; box-shadow: none; padding: 16px; width: 260px; color: var(--ink); }
@@ -998,11 +999,12 @@
     .map-st:hover b { text-decoration: underline; text-underline-offset: 3px; }
     .map-back:hover { color: var(--ink); }
   }
-  @media (pointer: coarse) { .map-net, .map-st { min-height: 44px; } .map-canvas .maplibregl-ctrl-group button { width: 44px; height: 44px; } }
+  @media (pointer: coarse) { .map-net, .map-st { min-height: 44px; } .map-canvas .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+    .map-back, .map-open { min-height: 44px; display: inline-flex; align-items: center; } }
   @media (max-width: 900px) {
     .map-card { grid-template-columns: 1fr; grid-template-rows: auto auto; height: auto; }
-    .map-canvas { height: 62vh; min-height: 420px; }
-    .map-status { right: 0; bottom: auto; height: 62vh; min-height: 420px; }
+    .map-canvas { height: 62vh; min-height: 520px; }   /* tall enough for the 320 px price card beside any pin */
+    .map-status { right: 0; bottom: auto; height: 62vh; min-height: 520px; }
     .map-side { border-left: 0; border-top: 1px solid var(--hairline); max-height: 520px; }
   }
 
@@ -1143,23 +1145,14 @@
     .tabs { gap: 10px; }
     .nav-right { gap: 8px; }
   }
-  /* Three tabs (Dashboard, Sources, Map) + two icons on a phone: slightly smaller, tighter labels so everything fits, also in English and Russian. */
-  @media (max-width: 430px) {
-    .tab-button { font-size: 12px; letter-spacing: 0.3px; }
-    .tabs { gap: 12px; }
+  /* Three tabs (Dashboard, Sources, Map) + two icons on a phone: the labels scale smoothly with the screen width (10 px at 320, 13 px from ~425),
+     so there is no width at which they overflow; Russian ("ИСТОЧНИКИ") is the widest and scales a little smaller. */
+  @media (max-width: 480px) {
+    .tab-button { font-size: clamp(10px, 3.05vw, 13px); letter-spacing: 0.03em; }
+    .tab-button:lang(ru) { font-size: clamp(9px, 2.7vw, 12px); letter-spacing: 0.01em; }
+    .tabs { gap: clamp(8px, 2.6vw, 16px); }
   }
-  @media (max-width: 360px) {
-    .tab-button { font-size: 11px; letter-spacing: 0.2px; }
-    .tabs { gap: 8px; }
-  }
-  @media (max-width: 430px) {
-    .tab-button:lang(ru) { font-size: 11px; letter-spacing: 0.1px; }  /* "ИСТОЧНИКИ" is the widest label */
-  }
-  @media (max-width: 340px) {
-    .tab-button:lang(ru) { font-size: 10px; }
-    .tabs:lang(ru) { gap: 6px; }
-    .top-nav .wrap:lang(ru) { gap: 8px; }
-  }
+  @media (max-width: 340px) { .tabs { gap: 6px; } }   /* 320 px touch screens: the 44 px icon targets need the last few pixels */
   /* Small phones: the card line drops the word "Card" so "−0.15 · pump 4.94" fits beside the price. */
   @media (max-width: 380px) {
     .podium-card .card-word { display: none; }
@@ -1435,7 +1428,8 @@
       <div class="map-card" id="mapCard">
         <div class="map-canvas" id="mapCanvas"></div>
         <p class="map-status" id="mapStatus" role="status"></p>
-        <aside class="map-side" id="mapSide" aria-live="polite"></aside>
+        <aside class="map-side" id="mapSide"></aside>
+        <p class="sr-only" id="mapLive" role="status" aria-live="polite"></p>
       </div>
     </section>
     <p class="footnote" id="mapFoot"></p>

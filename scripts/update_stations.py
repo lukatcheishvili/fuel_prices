@@ -25,9 +25,9 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "stations.js"
 OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
 QUERY = '[out:json][timeout:80];area["ISO3166-1"="GE"]->.a;(node["amenity"="fuel"](area.a);way["amenity"="fuel"](area.a););out center tags;'
-BRANDS = {  # Latin, Georgian and Russian spellings
-    "Wissol": "wissol|ვისოლ", "SOCAR": "socar|სოკარ", "Gulf": "gulf|გალფ",
-    "Lukoil": "lukoil|ლუკოილ|лукойл", "Rompetrol": "rompetrol|რომპეტრ",
+BRANDS = {  # Latin names must be whole words ("Gulfstream" is not Gulf); Georgian/Russian names are inflected, so those match as substrings
+    "Wissol": r"\bwissol\b|ვისოლ", "SOCAR": r"\bsocar\b|სოკარ", "Gulf": r"\bgulf\b|გალფ",
+    "Lukoil": r"\blukoil\b|ლუკოილ|лукойл", "Rompetrol": r"\brompetrol\b|რომპეტრ",
 }
 LAT, LON = (41.0, 43.7), (39.9, 46.8)  # Georgia's bounding box: anything outside is a mapping error
 DEDUPE_M = 30          # one station mapped as a point and as a building outline shows up twice
@@ -37,8 +37,13 @@ UA = "georgia-fuel-prices station update (github.com/lukatcheishvili/fuel_prices
 
 
 def classify(tags):
-    text = " ".join(str(tags.get(k, "")) for k in ("brand", "operator", "name", "name:en")).lower()
-    return next((b for b, pat in BRANDS.items() if re.search(pat, text)), None)
+    """Brand from the tags. The first tag that names a brand decides (brand, then operator, then the name), so conflicting tags resolve the same way every run."""
+    for key in ("brand", "operator", "name", "name:en"):
+        text = str(tags.get(key, "")).lower()
+        for brand, pat in BRANDS.items():
+            if re.search(pat, text):
+                return brand
+    return None
 
 
 def metres(a, b):
@@ -53,7 +58,7 @@ def build(elements):
     for e in elements:
         brand = classify(e.get("tags") or {})
         pos = (e.get("lat"), e.get("lon")) if "lat" in e else ((e.get("center") or {}).get("lat"), (e.get("center") or {}).get("lon"))
-        if not brand or None in pos or not (LAT[0] <= pos[0] <= LAT[1] and LON[0] <= pos[1] <= LON[1]):
+        if not brand or not all(isinstance(v, (int, float)) for v in pos) or not (LAT[0] <= pos[0] <= LAT[1] and LON[0] <= pos[1] <= LON[1]):
             continue
         found.append([round(pos[0], 5), round(pos[1], 5), brand])
     kept = []
@@ -85,6 +90,9 @@ def check(new, old):
     if not new:
         return "no stations found"
     cn, co = counts(new), counts(old)
+    for brand in BRANDS:   # a first run (or an unreadable old file) must still contain every brand
+        if not old and cn.get(brand, 0) == 0:
+            return f"{brand} has no stations in the first result"
     for brand in BRANDS:
         if cn.get(brand, 0) == 0 and co.get(brand, 0) > 0:
             return f"{brand} has no stations any more (was {co[brand]})"

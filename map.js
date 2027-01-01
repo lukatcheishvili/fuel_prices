@@ -15,12 +15,18 @@
   const BRANDS = Object.keys(LOGOS);
 
   // Only well-formed rows with a known brand are used (the data file is generated, but never trust it blindly).
-  const ST = ((window.fuelStations && window.fuelStations.stations) || [])
+  const rawStations = window.fuelStations && window.fuelStations.stations;
+  const ST = (Array.isArray(rawStations) ? rawStations : [])
     .filter(s => Array.isArray(s) && s.length === 3 && Number.isFinite(s[0]) && Number.isFinite(s[1]) && BRANDS.includes(s[2]));
   const generated = (window.fuelStations && /^\d{4}-\d{2}-\d{2}$/.test(window.fuelStations.generated)) ? window.fuelStations.generated : null;
   const countOf = b => ST.filter(s => s[2] === b).length;
 
   const $ = id => document.getElementById(id);
+  // Reject after `ms` so a hung CDN or tile host ends in the error message instead of "Loading the map..." forever.
+  const withTimeout = (promise, ms, what) => Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error(what + " timed out")), ms))]);
+  // Short messages for screen readers (the side panel itself is not a live region: panning would re-read the whole list).
+  let liveTimer = 0;
+  const announce = text => { clearTimeout(liveTimer); liveTimer = setTimeout(() => { $("mapLive").textContent = text; }, 400); };
   const canHover = window.matchMedia("(hover: hover)").matches;
   const state = { map: null, active: new Set(BRANDS), selected: null, building: null, failed: false, hover: null, hoverIdx: null };
 
@@ -60,11 +66,12 @@
   function renderList() {
     const list = $("mapList"); if (!list) return;
     const v = inView();
-    $("mapCount").textContent = t("map.inView", { n: v.length });
+    $("mapCount").textContent = ST.length ? t(state.map ? "map.inView" : "map.total", { n: v.length }) : "";
     list.innerHTML = v.slice(0, 40).map(x => `
       <button type="button" class="map-st" data-i="${x.i}"><img src="${LOGOS[x.s[2]]}" alt=""><span><b>${x.s[2]}</b><small>${t("map.station")}</small></span>
         <span class="km">${t("map.km", { d: x.d < 10 ? x.d.toFixed(1) : Math.round(x.d) })}</span></button>`).join("")
-      || `<p class="empty">${t("map.empty")}</p>`;
+      || `<p class="empty">${t(ST.length ? "map.empty" : "map.noData")}</p>`;
+    if (v.length > 40) list.insertAdjacentHTML("beforeend", `<p class="empty">${t("map.showing", { n: 40 })}</p>`);
   }
   function renderSide() {
     const side = $("mapSide");
@@ -93,7 +100,8 @@
       if (i != null) state.map.flyTo({ center: [ST[i][1], ST[i][0]], zoom: Math.max(state.map.getZoom(), 14.5), duration: 900 });
     }
     renderSide();
-    if (i != null && !canHover) $("mapSide").scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });   // phones: the details sit below the map
+    if (!canHover) (i != null ? $("mapSide") : $("mapCanvas")).scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });   // phones: details sit below the map; going back shows the map again
+    announce(i != null ? `${ST[i][2]} · ${t("map.station")}` : t(state.map ? "map.inView" : "map.total", { n: inView().length }));
     if (opts.focus) {  // keyboard users: land on the back button, and return to the list item on the way back
       const el = i != null ? document.querySelector(".map-back") : document.querySelector(`.map-st[data-i="${prev}"]`) || document.querySelector(".map-net");
       if (el) el.focus({ preventScroll: true });
@@ -113,12 +121,20 @@
 
   // ---------- hover card ----------
   const OFFSETS = { bottom: [0, -22], "bottom-left": [10, -22], "bottom-right": [-10, -22], top: [0, 22], "top-left": [10, 22], "top-right": [-10, 22], left: [22, 0], right: [-22, 0] };
+  const CARD_W = 300, CARD_H = 350;   // the card is about 300 x 320 px (a little more when the card line wraps in ka/ru)
+  function anchorFor(i) {
+    const m = state.map, p = m.project([ST[i][1], ST[i][0]]), W = m.getContainer().clientWidth, H = m.getContainer().clientHeight;
+    const side = p.x < CARD_W / 2 ? "-left" : p.x > W - CARD_W / 2 ? "-right" : "";
+    if (p.y >= CARD_H + 24) return "bottom" + side;       // room above: card above the pin
+    if (H - p.y >= CARD_H + 24) return "top" + side;      // room below
+    return p.x < W / 2 ? "left" : "right";                // short map: beside the pin, centred on it
+  }
   function hideHover() { if (state.hover) state.hover.remove(); state.hover = null; state.hoverIdx = null; }
   function showHover(i) {
     if (state.hoverIdx === i) return;
     hideHover();
     state.hoverIdx = i;
-    state.hover = new maplibregl.Popup({ closeButton: false, closeOnClick: false, focusAfterOpen: false, maxWidth: "280px", className: "map-hover", offset: OFFSETS })
+    state.hover = new maplibregl.Popup({ closeButton: false, closeOnClick: false, focusAfterOpen: false, maxWidth: "280px", className: "map-hover", offset: OFFSETS, anchor: anchorFor(i) })
       .setLngLat([ST[i][1], ST[i][0]]).setHTML(cardHTML(i)).addTo(state.map);
   }
 
@@ -153,7 +169,8 @@
     }
   }
   async function loadStyle() {
-    const res = await fetch(STYLE_URL);
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+    const res = await fetch(STYLE_URL, { signal: ctl.signal }).finally(() => clearTimeout(timer));
     if (!res.ok) throw new Error("style " + res.status);
     const style = await res.json();
     try { restyle(style); } catch (e) { /* upstream style changed shape: keep the stock dark style */ }
@@ -166,7 +183,7 @@
     libPromise = new Promise((resolve, reject) => {
       const link = document.createElement("link");
       link.rel = "stylesheet"; link.href = MAPLIBRE.css; link.integrity = MAPLIBRE.cssSri; link.crossOrigin = "anonymous";
-      document.head.appendChild(link);
+      document.head.insertBefore(link, document.head.firstChild);   // first, so index.html's own CSS (later in the document) wins every tie
       const sc = document.createElement("script");
       sc.src = MAPLIBRE.js; sc.integrity = MAPLIBRE.jsSri; sc.crossOrigin = "anonymous"; sc.referrerPolicy = "no-referrer";
       sc.onload = resolve;
@@ -197,19 +214,28 @@
   const fitHome = animate => state.map.fitBounds(GEORGIA, { padding: 24, duration: animate ? 900 : 0 });
 
   async function build() {
-    await loadLib();
+    await withTimeout(loadLib(), 20000, "MapLibre");
     const [style, images] = await Promise.all([loadStyle(), Promise.all(BRANDS.map(badge))]);
     const font = (style.layers.find(l => l.id === "place_city") || { layout: {} }).layout["text-font"] || ["Noto Sans Regular"];
     let map;
     try {
-    map = new maplibregl.Map({ container: "mapCanvas", style, bounds: GEORGIA, fitBoundsOptions: { padding: 24 }, minZoom: 5.5, maxZoom: 18,
+    map = new maplibregl.Map({ container: "mapCanvas", style, bounds: GEORGIA, fitBoundsOptions: { padding: 24 }, minZoom: 4.4, maxZoom: 18,
       attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false,
       cooperativeGestures: !canHover,   // touch: one finger scrolls the page, two fingers move the map
-      locale: { "NavigationControl.ZoomIn": t("map.zoomIn"), "NavigationControl.ZoomOut": t("map.zoomOut"), "CooperativeGesturesHandler.MobileHelpText": t("map.gesture") } });
+      locale: { "NavigationControl.ZoomIn": t("map.zoomIn"), "NavigationControl.ZoomOut": t("map.zoomOut"), "AttributionControl.ToggleAttribution": t("map.attribToggle"), "CooperativeGesturesHandler.MobileHelpText": t("map.gesture") } });
     map.touchZoomRotate.disableRotation();
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
     map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
-    map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: t("map.attrib") }), "bottom-right");
+    state.attrib = null;
+    const addAttrib = () => {
+      if (state.attrib) map.removeControl(state.attrib);
+      state.attrib = new maplibregl.AttributionControl({ compact: true, customAttribution: t("map.attrib") });
+      map.addControl(state.attrib, "bottom-right");
+      const box = $("mapCanvas").querySelector(".maplibregl-ctrl-attrib");
+      if (box) { box.classList.remove("maplibregl-compact-show"); box.removeAttribute("open"); }   // collapsed to the (i) button: the open box covered the scale on phones
+    };
+    addAttrib();
+    state.addAttrib = addAttrib;
 
     // Recenter button: in the same group as zoom in / zoom out, flies back to the default (whole-country) view.
     const re = document.createElement("button");
@@ -219,7 +245,12 @@
     $("mapCanvas").querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group").appendChild(re);
     controlTitles();
 
-    await new Promise(r => map.once("load", r));
+    let tileOk = false, tileErrors = 0;
+    map.on("data", e => { if (e.sourceId === "openmaptiles" && e.tile) tileOk = true; });
+    map.on("error", e => {
+      if (e.sourceId === "openmaptiles" && !tileOk && ++tileErrors >= 2) $("mapStatus").textContent = t("map.failed");
+    });
+    await withTimeout(new Promise(r => map.once("load", r)), 20000, "map load");
     BRANDS.forEach((b, k) => map.addImage("pin-" + b, images[k], { pixelRatio: 2 }));
     map.addSource("st", { type: "geojson", data: fc(), cluster: true, clusterRadius: 46, clusterMaxZoom: 12 });
     map.addSource("sel", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -244,8 +275,8 @@
     if (canHover) map.on("mousemove", "stations", e => { if (state.selected == null || e.features[0].properties.i !== state.selected) showHover(e.features[0].properties.i); });
     map.on("movestart", hideHover);
     let raf = 0;
-    map.on("moveend", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (state.selected == null) renderList(); }); });
-    map.once("idle", () => { $("mapStatus").textContent = ""; });
+    map.on("moveend", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (state.selected == null) { renderList(); announce(t("map.inView", { n: inView().length })); } }); });
+    map.once("idle", () => { if (tileOk || !tileErrors) $("mapStatus").textContent = ""; });
     state.map = map;   // only now: a half-built map must never be resized or queried
     if (state.selected != null) select(state.selected);
     renderList();
@@ -254,7 +285,7 @@
   }
 
   function text() {
-    $("mapSub").textContent = t(canHover ? "map.sub" : "map.subTouch", { n: ST.length });   // phones have no hover: they tap
+    $("mapSub").textContent = ST.length ? t(canHover ? "map.sub" : "map.subTouch", { n: ST.length }) : t("map.noData");   // phones have no hover: they tap
     $("mapFoot").textContent = t("map.foot", { date: generated ? formatDate(generated) : "–" });
     $("mapCanvas").setAttribute("aria-label", t("map.title"));
   }
@@ -265,11 +296,12 @@
       text(); renderSide();
       if (state.map) { state.map.resize(); return; }
       if (state.building) return;
+      if (!ST.length) { $("mapStatus").textContent = t("map.noData"); return; }
       state.failed = false;
       $("mapStatus").textContent = t("map.loading");
       state.building = build().catch(err => {
         console.warn("Map could not be built:", err && err.message);
-        state.failed = true; state.building = null;   // the next time the tab is opened it tries again
+        state.failed = true; state.building = null; if (!window.maplibregl) libPromise = null;   // the next time the tab is opened it tries again
         $("mapStatus").textContent = t("map.failed");
       });
     },
@@ -277,7 +309,13 @@
     relabel() {
       text();
       renderSide();
-      if (state.map) controlTitles();
+      if (state.map) {
+        controlTitles();
+        state.addAttrib();
+        const abtn = $("mapCanvas").querySelector(".maplibregl-ctrl-attrib-button"); if (abtn) { abtn.title = t("map.attribToggle"); abtn.setAttribute("aria-label", t("map.attribToggle")); }
+        const gest = $("mapCanvas").querySelector(".maplibregl-cooperative-gesture-screen"); if (gest) gest.setAttribute("data-help", t("map.gesture"));
+      }
+      if (!ST.length) $("mapStatus").textContent = t("map.noData");
       if (state.hover) { const i = state.hoverIdx; state.hoverIdx = null; showHover(i); }
       if (state.failed) $("mapStatus").textContent = t("map.failed");
     }

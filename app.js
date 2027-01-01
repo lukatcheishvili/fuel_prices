@@ -1073,10 +1073,10 @@ document.querySelectorAll(".tab-button").forEach(btn => {
       b.setAttribute("aria-selected", b === btn);
     });
     placeIndicator(tabIndicator, btn, true);
+    document.querySelectorAll(".tab-panel").forEach(p => p.getAnimations().forEach(a => a.cancel()));  // also stops a fade-out towards another tab
     if (from === to) return;
     window.gfpTrack?.("tab", btn.dataset.tab);
 
-    document.querySelectorAll(".tab-panel").forEach(p => p.getAnimations().forEach(a => a.cancel()));
     const show = () => {
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p === to));
       window.dispatchEvent(new Event("resize"));  // charts measure their now-visible size
