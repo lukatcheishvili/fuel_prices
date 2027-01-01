@@ -1,4 +1,7 @@
 """Offline checks for scripts/update_ev.py. Run: python scripts/test_update_ev.py"""
+import contextlib
+import io
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -51,6 +54,79 @@ check("without the own list OSM is used", any(s[2] == "martEV" for s in u.merge(
 
 # price jumps
 check("price accept", u.accept_price(0.8, 0.76) == 0.8 and u.accept_price(2.0, 0.8) == 0.8 and u.accept_price(None, 0.8) == 0.8 and u.accept_price(0.5, None) == 0.5)
+
+# review findings (each reproduced on the earlier script)
+u.get = lambda *a, **k: '{"GetBranches":{"Results":[{"Latitude":"41.7","Longitude":"44.8","Services":[{"ServiceNameEng":"Fast Charger"}]}]}}'
+check("SOCAR connector types are not assumed", u.src_socar()[0][4] == [])
+esp = u.station(41.7, 44.8, "E-Space", "espace")
+check("untagged point 55 m from a named station dropped", len(u.merge({"espace": [esp], "osm": [u.station(41.7005, 44.8, "Other", "osm")]})) == 1)
+
+
+def run():
+    with contextlib.redirect_stdout(io.StringIO()) as log:
+        code = u.main()
+    return code, log.getvalue(), u.load_previous()
+
+
+def seed(**data):
+    u.OUT.write_text(f"window.evData = {json.dumps(data)};", encoding="utf-8")
+
+
+def broken():
+    raise OSError("403")
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    u.OUT, u.RETRY_PAUSE = Path(tmp) / "ev.js", 0
+    today = u.datetime.now(u.TBILISI).date().isoformat()
+    mart = lambda n: [u.station(41.5 + i / 100, 44.8, "martEV", "martev") for i in range(n)]
+    known = {"ac": 0.65, "dc": 0.8, "sub": None, "dcMax": None, "checked": "2020-01-01"}
+    u.PRICED, u.STATION_SOURCES = ["martEV"], {"martev": lambda: mart(5)}
+    for what, page in (("rejected", {"ac": 0.65, "dc": 2.0}), ("vanished", {"ac": None, "dc": 0.8})):
+        u.PRICE_SOURCES = {"martEV": lambda: dict(page, sub=None)}
+        seed(prices={"martEV": known})
+        code, log, data = run()
+        check(f"a {what} price keeps its old date and turns red when old", data["prices"]["martEV"] == known and code == 1 and "::warning::martEV" in log)
+    u.PRICE_SOURCES = {"martEV": lambda: {"ac": 0.65, "dc": 0.8, "sub": None}}
+    seed(prices={"martEV": known})
+    check("a fully read price is dated today", run()[2]["prices"]["martEV"]["checked"] == today)
+
+    u.STATION_SOURCES = {"martev": broken}
+    seed(stations=mart(5), sources={"martev": {"ok": "2020-01-01", "peak": 5}})
+    code, log, data = run()
+    check("a source blocked for too long turns the run red", code == 1 and "stations not readable" in log and data["sources"]["martev"]["ok"] == "2020-01-01")
+    seed(stations=mart(5))
+    code, log, data = run()
+    check("a source without a record starts its clock now", code == 0 and data["sources"]["martev"] == {"ok": today, "peak": 5})
+
+    seed(stations=mart(131))
+    for n in (80, 50, 32):
+        u.STATION_SOURCES = {"martev": lambda: mart(n)}
+        data = run()[2]
+    check("small drops are measured against the peak", len(data["stations"]) == 80 and data["sources"]["martev"]["peak"] == 131)
+
+    def evp(*costs):
+        return lambda: [u.station(41.5 + i / 100, 45.0, "EV Power", "evpower", cost=c) for i, c in enumerate(costs)]
+
+    u.PRICED = ["EV Power"]
+    net = {"ac": None, "dc": 0.76, "sub": None, "dcMax": 0.95, "checked": "2020-01-01"}
+
+    def after(*costs):
+        u.STATION_SOURCES = {"evpower": evp(*costs)}
+        seed(stations=evp(0.76, 0.76, 0.76, 0.95)(), prices={"EV Power": net})
+        code, log, data = run()
+        return [s[5] for s in data["stations"]], data["prices"]["EV Power"], data["sources"]["evpower"], log
+
+    rows, p, _, _ = after(0.76, 0.76, 0.76, 2.0)
+    check("implausible station price and dcMax rejected", rows == [0.76, 0.76, 0.76, 0.95] and p == net)
+    rows, p, _, _ = after(0.76, 0.76, 0.76, 0.95, 2.0)
+    check("implausible price on a new station is not shown", rows == [0.76, 0.76, 0.76, 0.95, None] and p["dcMax"] == 0.95)
+    rows, p, _, _ = after(0.76, None, 0.76, 0.95)
+    check("one lost rate keeps that station's price", rows == [0.76, 0.76, 0.76, 0.95] and p["checked"] == today)
+    rows, p, src, log = after(None, None, None, None)
+    check("rates gone: prices kept, source failed", rows == [0.76, 0.76, 0.76, 0.95] and p == net and "had 4" in log)
+    net["dcMax"] = 2.0
+    check("dcMax jump rejected on the network price", after(0.76, 0.76, 0.76, 0.95)[1]["dcMax"] == 2.0)
 
 # whole run, offline: a failing source keeps its previous rows; a fresh price is kept; a stale one turns the run red
 with tempfile.TemporaryDirectory() as tmp:

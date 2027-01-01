@@ -12,6 +12,9 @@
   const ICON = "assets/logos/ev.svg";
   const CHARGE_KWH = 50;          // "per 50 kWh charge", like the 50 L tank on the Fuel tab
   const TYPES = ["dc", "ac"];
+  const FROM = new Set(["Electrify Georgia"]);   // this network publishes "from" prices: say so wherever its number appears
+  const shown = (op, v) => (FROM.has(op) ? t("ev.from", { price: fmt(v) }) : fmt(v));
+  const fromLabel = op => (FROM.has(op) ? `<span class="ev-from">${t("ev.fromLabel")}</span>` : "");
 
   const data = window.evData || {};
   const num = v => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -44,7 +47,8 @@
   function note(op, type, short) {
     const p = prices[op], s = short ? "Short" : "";
     if (!p) return "";
-    if (op === "Electrify Georgia") return t(`ev.noteFrom${s}`);
+    if (FROM.has(op)) return t(`ev.noteFrom${s}`);
+    if (op === "martEV") return t(`ev.noteCalc${s}`);   // its price is read from its own savings calculator
     if (type === "dc" && p.dcMax && p.dcMax > p.dc) return t(`ev.noteRange${s}`, { max: fmt(p.dcMax) });
     if (p.sub) return t(`ev.noteSub${s}`, { price: fmt(p.sub) });
     return "";
@@ -53,14 +57,15 @@
   // ---------- rendering ----------
   let type = "dc";
   const $ = id => document.getElementById(id);
-  const priceCell = (v, low) => v === null ? `<span class="none">${t("ev.noPrice")}</span>` : `<span class="price${low ? " cheapest" : ""}">${fmt(v)}</span>`;
+  const priceCell = (op, v, low) => v === null ? `<span class="none">${t("ev.noPrice")}</span>` : `<span class="price${low ? " cheapest" : ""}">${shown(op, v)}</span>`;
 
   function renderPodium() {
     const rows = ranked(type).filter(r => r.rank <= 3);
     $("evEyebrow").textContent = t("ev.eyebrow");
     $("evTitle").textContent = t(`ev.title.${type}`);
-    const generated = day(data.generated);
-    $("evMeta").textContent = generated ? t("ev.meta", { date: formatDate(generated), time: String(data.generated).slice(11, 16) }) : "";
+    // the OLDEST check among the prices shown: a price that could not be re-read keeps its old date
+    const checked = Object.values(prices).filter(p => p.ac !== null || p.dc !== null).map(p => p.checked).filter(Boolean).sort();
+    $("evMeta").textContent = checked.length ? t("ev.meta", { date: formatDate(checked[0]) }) : "";
     $("evPodium").innerHTML = rows.length ? rows.map((r, i) => `
       <div class="podium-row${i === 0 ? " first" : ""}">
         <div class="podium-pos${i === 0 ? " p1" : ""}">P${i + 1}</div>
@@ -71,7 +76,7 @@
           <div class="podium-card" title="${note(r.op, type)}"><span class="d-only">${note(r.op, type)}</span><span class="m-only">${note(r.op, type, true)}</span></div>
         </div>
         <div class="podium-price">
-          <div class="value"><span class="num">${fmt(r.price)}</span><span class="currency">₾</span></div>
+          ${fromLabel(r.op)}<div class="value"><span class="num">${fmt(r.price)}</span><span class="currency">₾</span></div>
           ${r.gap === 0
             ? `<div class="podium-gap"><span class="badge solid"><span class="long">${t("podium.cheapest")}</span><span class="short">${t("podium.cheapestShort")}</span></span></div>`
             : `<div class="podium-gap">${t("ev.gap", { gap: fmt(r.gap) })}<span class="d-only">${t("ev.gapCharge", { amount: fmt(r.gap * CHARGE_KWH), kwh: CHARGE_KWH })}</span></div>`}
@@ -86,16 +91,16 @@
       .sort((a, b) => (a.p ? 0 : 1) - (b.p ? 0 : 1) || b.count - a.count);
     const main = ops.filter(x => x.p || x.count >= 5), rest = ops.filter(x => !(x.p || x.count >= 5));
     $("evCards").innerHTML = main.map(x => {
-      const shown = x.p ? (x.p.dc !== null ? "dc" : "ac") : null;
-      const other = shown === "dc" && x.p.ac !== null ? `${t("ev.ac")} ${fmt(x.p.ac)} ₾ · ` : "";
+      const type = x.p ? (x.p.dc !== null ? "dc" : "ac") : null;
+      const other = type === "dc" && x.p.ac !== null ? `${t("ev.ac")} ${shown(x.op, x.p.ac)} ₾ · ` : "";
       return `
       <div class="kpi-card">
         <p class="eyebrow">${x.op}</p>
         <div class="kpi-main">
-          <div class="kpi-price">${shown ? `${fmt(x.p[shown])}<span class="currency">₾</span>` : "—"}</div>
+          <div class="kpi-price">${type ? `${fromLabel(x.op)}${fmt(x.p[type])}<span class="currency">₾</span>` : "—"}</div>
           <div class="kpi-logos"><img class="logo" src="${ICON}" alt=""></div>
         </div>
-        <div class="kpi-who"><strong>${shown ? t(`ev.${shown}`) : t("ev.appOnly")}</strong> · ${other}${meta(x)}</div>
+        <div class="kpi-who"><strong>${type ? t(`ev.${type}`) : t("ev.appOnly")}</strong> · ${other}${meta(x)}</div>
       </div>`;
     }).join("");
     const others = info("Other").count;
@@ -112,7 +117,7 @@
         <div class="ev-gap-row${r.rank === 1 ? " low" : ""}">
           <span class="name">${r.op}</span>
           <span class="ev-track" aria-hidden="true"><span class="ev-stem" style="width:${(r.gap / max) * 100}%"></span><span class="ev-dot" style="left:${(r.gap / max) * 100}%"></span></span>
-          <span class="val">${r.gap === 0 ? fmt(r.price) : "+" + fmt(r.gap)}</span>
+          <span class="val">${r.gap === 0 ? shown(r.op, r.price) : "+" + fmt(r.gap)}</span>
         </div>`).join("") || `<p class="section-sub">${t("ev.noData")}</p>`) + `</div>`;
     }).join("");
   }
@@ -125,7 +130,7 @@
       const p = prices[op] || { ac: null, dc: null, sub: null }, i = info(op), url = NETWORKS[op];
       const cells = [
         `<div class="company-cell"><img class="logo" src="${ICON}" alt="">${op}</div>`,
-        priceCell(p.dc, p.dc !== null && isCheapest(op, "dc")), priceCell(p.ac, p.ac !== null && isCheapest(op, "ac")),
+        priceCell(op, p.dc, p.dc !== null && isCheapest(op, "dc")), priceCell(op, p.ac, p.ac !== null && isCheapest(op, "ac")),
         p.sub === null ? "—" : fmt(p.sub), String(i.count), i.maxKw ? `${i.maxKw} kW` : "—",
         url ? `<a href="${url}" target="_blank" rel="noopener">${t("ev.sourceLink")}</a>` : "—"
       ];
@@ -148,7 +153,7 @@
     const p = prices[s.op], rows = [[t("map.power"), s.kw ? `${s.kw} kW` : "—"], [t("map.connectors"), s.conns.join(" · ") || "—"]];
     if (s.price !== null) rows.push([t("map.price"), fmt(s.price), false]);
     else if (p && (p.dc !== null || p.ac !== null)) {
-      TYPES.forEach(k => { if (p[k] !== null) rows.push([t(`ev.${k}`), fmt(p[k]), isCheapest(s.op, k)]); });
+      TYPES.forEach(k => { if (p[k] !== null) rows.push([t(`ev.${k}`), shown(s.op, p[k]), isCheapest(s.op, k)]); });
     } else rows.push([t("map.price"), t("ev.noPrice")]);
     return rows;
   }

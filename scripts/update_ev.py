@@ -10,9 +10,9 @@ Prices:   only what a network publishes itself: EV Power (per station), martEV (
 Only numbers and fixed strings are written (same rule as the fuel scrapers): operator names come from OPERATORS,
 connector names from CONNECTORS, never text copied from a site or from OpenStreetMap.
 
-Safety: each source is read on its own. One that fails, or returns 40 % fewer stations than last time, keeps its
-previous stations/price and prints a ::warning::. The run is red (GitHub e-mail) only when a price has not been
-readable for PRICE_STALE_DAYS, or there is no usable data at all.
+Safety: each source is read on its own. One that fails, or returns 40 % fewer stations than its best run, keeps its
+previous stations/price and prints a ::warning::. The run is red (GitHub e-mail) only when a price or a station source
+has not been readable for PRICE_STALE_DAYS, or there is no usable data at all.
 """
 import json
 import math
@@ -35,6 +35,7 @@ CONNECTORS = ["CCS2", "GB/T", "CHAdeMO", "Type 2", "Tesla"]
 PRICE_MIN, PRICE_MAX = 0.2, 2.5   # GEL per kWh
 MAX_JUMP = 0.5                    # a price moving more than 50 % in a day is a parsing error, not a price change
 MAX_DROP = 0.4
+PRICE_FIELDS = ("ac", "dc", "sub", "dcMax")
 PRICE_STALE_DAYS = 14
 RETRY_PAUSE = 8
 LAT, LON = (41.0, 43.7), (39.9, 46.8)
@@ -135,7 +136,7 @@ def src_socar():
     for b in raw["GetBranches"]["Results"]:
         services = [s.get("ServiceNameEng") for s in b.get("Services", [])]
         if "Charger" in services or "Fast Charger" in services:   # SOCAR's chargers are run by E-Space
-            r = station(str(b.get("Latitude", "")).strip(), str(b.get("Longitude", "")).strip(), "E-Space", "socar", conns=["CCS2"] if "Fast Charger" in services else [])
+            r = station(str(b.get("Latitude", "")).strip(), str(b.get("Longitude", "")).strip(), "E-Space", "socar")   # the API names no connector type
             if r:
                 out.append(r)
     return out
@@ -234,7 +235,7 @@ def merge(by_source):
             twin[4] = [c for c in CONNECTORS if c in twin[4] or c in s[4]]
             twin[5] = twin[5] if twin[5] is not None else s[5]
     known = [k for k in kept if k[2] != "Other"]  # an untagged OSM point on a known station is the same charger
-    kept = [k for k in kept if k[2] != "Other" or not any(metres(k, o) < 30 for o in known)]
+    kept = [k for k in kept if k[2] != "Other" or not any(metres(k, o) < 80 for o in known)]
     return sorted(kept, key=lambda s: (OPERATORS.index(s[2]), s[0], s[1]))
 
 
@@ -255,27 +256,57 @@ def accept_price(new, old):
     return new
 
 
+def keep_station_prices(rows, old_rows, network):
+    """EV Power states a price per station. A missing or implausible one keeps that position's previous price.
+    Returns the prices really read now; raises when they are under half of what there was (the pages changed)."""
+    before = {(r[0], r[1]): r[5] for r in old_rows}
+    low, high = network.get("dc"), network.get("dcMax")
+    fresh = []
+    for r in rows:
+        was, new = before.get((r[0], r[1])), r[5]
+        ref = was
+        if ref is None and new is not None and low and high:   # a new station: judged against the network's range
+            ref = min(max(new, low), high)
+        if new is not None and accept_price(new, ref) == new:
+            fresh.append(new)
+        else:
+            if new is not None:
+                print(f"::warning::EV Power station price {new} is implausible against {ref}")
+            r[5] = was
+    had = sum(v is not None for v in before.values())
+    if len(fresh) < had / 2:
+        raise ValueError(f"only {len(fresh)} station prices read, had {had}")
+    return set(fresh)
+
+
 def main():
     now = datetime.now(TBILISI)
     today = now.date().isoformat()
     prev = load_previous()
     prev_rows = prev.get("stations", [])
 
-    by_source, failed = {}, []
+    by_source, failed, fresh = {}, [], set()
+    sources, silent = dict(prev.get("sources", {})), []
     for name, read in STATION_SOURCES.items():
         old = [r for r in prev_rows if r[6] == name]
+        # shortcut: a real closure of over 40 % of a network stays rejected until its "peak" is lowered by hand in ev.js
+        rec = sources.get(name) or {"ok": today, "peak": len(old)}   # no record yet: its clock starts today
         try:
             rows = read()
-            if not rows and old:
-                raise ValueError("returned no stations")
-            if len(rows) < len(old) * (1 - MAX_DROP):
-                raise ValueError(f"only {len(rows)} stations, had {len(old)}")
+            if len(rows) < rec["peak"] * (1 - MAX_DROP):
+                raise ValueError(f"only {len(rows)} stations, had up to {rec['peak']}")
+            if name == "evpower":
+                fresh = keep_station_prices(rows, old, prev.get("prices", {}).get("EV Power", {}))
             by_source[name] = rows
+            rec = {"ok": today, "peak": max(rec["peak"], len(rows))}
             print(f"OK   {name}: {len(rows)} stations")
         except Exception as e:
             by_source[name] = old
             failed.append(name)
             print(f"::warning::EV stations from {name} not read ({e}); kept {len(old)} from before")
+        sources[name] = rec
+        if (now.date() - date.fromisoformat(rec["ok"])).days > PRICE_STALE_DAYS:
+            silent.append(name)
     stations = merge(by_source)
     if not stations:
         print("::error::no EV station data at all")
@@ -285,7 +316,8 @@ def main():
     readers = dict(PRICE_SOURCES)
     station_prices = sorted(s[5] for s in stations if s[2] == "EV Power" and s[5] is not None)
     if "evpower" not in failed and station_prices:
-        readers["EV Power"] = lambda: {"ac": None, "dc": station_prices[0], "dcMax": station_prices[-1], "sub": None}
+        low, high = station_prices[0], station_prices[-1]   # an end held only by carried-over prices was not read
+        readers["EV Power"] = lambda: {"ac": None, "dc": low if low in fresh else None, "dcMax": high if high in fresh else None, "sub": None}
     for op in PRICED:
         old = prices.get(op, {})
         try:
@@ -297,19 +329,18 @@ def main():
                 new = readers[op]()
             if new.get("ac") is None and new.get("dc") is None:
                 raise ValueError("no price found on the page")
-            entry = {k: accept_price(new.get(k), old.get(k)) for k in ("ac", "dc", "sub")}
-            entry["dcMax"] = new.get("dcMax")
-            for k in ("ac", "dc"):
-                if new.get(k) is not None and entry[k] != new[k]:
-                    print(f"::warning::{op} {k} price {new[k]} is implausible against {old.get(k)}; kept the old one")
-            entry["checked"] = today
+            entry = {k: accept_price(new.get(k), old.get(k)) for k in PRICE_FIELDS}
+            bad = [k for k in PRICE_FIELDS if entry[k] != new.get(k)]   # a known price that vanished or was rejected
+            entry["checked"] = old.get("checked", today) if bad else today
+            for k in bad:
+                print(f"::warning::{op} {k} price " + ("not found" if new.get(k) is None else f"{new[k]} is implausible") + f"; kept {old[k]}")
             prices[op] = entry
             print(f"OK   {op} price: ac={entry['ac']} dc={entry['dc']} sub={entry['sub']}")
         except Exception as e:
-            age = (now.date() - date.fromisoformat(old["checked"])).days if old.get("checked") else None
             print(f"::warning::{op} price not read ({e}); " + (f"showing the one from {old.get('checked')}" if old else "no earlier price"))
-            if age is None or age > PRICE_STALE_DAYS:
-                stale.append(op)
+        checked = prices.get(op, {}).get("checked")
+        if not checked or (now.date() - date.fromisoformat(checked)).days > PRICE_STALE_DAYS:
+            stale.append(op)
 
     history = list(prev.get("history", []))   # a row whenever a network's price changes, for a later chart
     for op, p in prices.items():
@@ -317,7 +348,7 @@ def main():
         if not last or last[2:] != [p.get("ac"), p.get("dc")]:
             history.append([today, op, p.get("ac"), p.get("dc")])
 
-    payload = {"generated": now.isoformat(timespec="minutes"), "prices": prices, "stations": stations, "history": history[-2000:]}
+    payload = {"generated": now.isoformat(timespec="minutes"), "prices": prices, "stations": stations, "history": history[-2000:], "sources": sources}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("// Generated by scripts/update_ev.py. Do not edit by hand. Station data (c) OpenStreetMap contributors (ODbL)\n"
                    "// and the charging networks' public pages. Rows: [lat, lon, operator, maxKw, connectors, GEL/kWh, source].\n"
@@ -326,8 +357,9 @@ def main():
     print(f"Wrote {OUT.relative_to(ROOT) if OUT.is_relative_to(ROOT) else OUT}: {len(stations)} stations {dict((k, v) for k, v in counts.items() if v)}")
     if stale:
         print(f"::error::price not readable for over {PRICE_STALE_DAYS} days: {', '.join(stale)}")
-        return 1
-    return 0
+    if silent:
+        print(f"::error::stations not readable for over {PRICE_STALE_DAYS} days: {', '.join(silent)}")
+    return 1 if stale or silent else 0
 
 
 if __name__ == "__main__":

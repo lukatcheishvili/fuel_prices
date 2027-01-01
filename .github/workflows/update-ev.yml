@@ -2,7 +2,7 @@ name: Update EV charging data
 
 # Reads the charging stations (OpenStreetMap and the networks' public pages) and the networks' published prices once
 # a day into data/ev.js. A source that fails keeps its previous data (warning); the run only turns red when a price
-# has not been readable for 14 days. Every push to main redeploys the site on Vercel.
+# or a station source has not been read successfully for 14 days. Every push to main redeploys the site on Vercel.
 on:
   schedule:
     - cron: "37 3 * * *"   # daily, 07:37 Tbilisi

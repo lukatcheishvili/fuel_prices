@@ -96,7 +96,7 @@
   .no-anim, .no-anim * { transition: none !important; }
   /* Georgian has no capitals in everyday text: the uppercase label styles keep normal letters (no Mtavruli)
      and drop the wide tracking. Matches the whole page in Georgian and the "ქართული" button in any language. */
-  :lang(ka):is(.brand, .tab-button, .eyebrow, .card-switch, .fuel-switch button, .thumb-label, .badge,
+  :lang(ka):is(.brand, .tab-button, .eyebrow, .ev-from, .card-switch, .fuel-switch button, .thumb-label, .badge,
                .board th, .text-button) { text-transform: none; letter-spacing: 0; }
   .board.stack td[data-label]:lang(ka)::before { text-transform: none; letter-spacing: 0; }
 
@@ -938,12 +938,15 @@
   .ev-gaps { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); }
   .ev-gap-card { background: var(--canvas); padding: var(--space-sm); }
   .ev-gap-card .eyebrow { margin: 0 0 var(--space-xs); }
-  .ev-gap-row { display: grid; grid-template-columns: minmax(90px, 140px) 1fr 52px; align-items: center; gap: var(--space-xs); min-height: 40px; font-size: 13px; }
+  .ev-gap-row { display: grid; grid-template-columns: minmax(90px, 140px) 1fr minmax(52px, auto); align-items: center; gap: var(--space-xs); min-height: 40px; font-size: 13px; }
   .ev-gap-row .val { text-align: right; font-variant-numeric: tabular-nums; }
   .ev-track { position: relative; height: 2px; margin: 0 5px; }
   .ev-stem { position: absolute; left: 0; top: 0; height: 2px; background: var(--stem); }
   .ev-dot { position: absolute; top: -4px; width: 10px; height: 10px; border-radius: 9999px; background: var(--body); transform: translateX(-5px); }
   .ev-gap-row.low .ev-dot { background: var(--primary); }   /* the one red mark: cheapest */
+  .ev-from { font-size: 11px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; color: var(--body-on-elevated); }
+  .podium-price .ev-from { display: block; }
+  .kpi-price .ev-from { margin-right: var(--space-xxs); color: var(--body); }
   @media (max-width: 1024px) { #evPodium .podium-product .d-only { display: none; } #evPodium .podium-product .m-only { display: inline; } }
 
   /* ---------- Map ---------- */
