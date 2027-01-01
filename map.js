@@ -95,7 +95,7 @@
     if (state.selected == null) {
       side.innerHTML = `
         <div class="map-block"><p class="eyebrow">${t("map.networks")}</p><ul class="map-nets">` + BRANDS.map(b => `
-          <li><button type="button" class="map-net" data-b="${b}" aria-pressed="${state.active.has(b)}" aria-label="${t("map.toggle", { name: netLabel(b) })}">
+          <li><button type="button" class="map-net" data-b="${b}" aria-pressed="${state.active.has(b)}" aria-label="${b === "EV" ? t("map.toggleEv") : t("map.toggle", { name: b })}">
             <span class="box"></span><img src="${icon(b)}" alt=""><span class="name">${netLabel(b)}</span><span class="n">${countOf(b)}</span></button></li>`).join("") + `</ul></div>
         <div class="map-listhead"><p class="eyebrow"><span>${t("map.nearest")}</span><span id="mapCount"></span></p></div>
         <div class="map-list" id="mapList" role="group" aria-label="${t("map.list")}"></div>`;
@@ -114,6 +114,7 @@
     if (state.map && state.map.getSource("sel")) {
       state.map.getSource("sel").setData(i == null ? { type: "FeatureCollection", features: [] }
         : { type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [ST[i][1], ST[i][0]] } });
+      state.map.setPaintProperty("sel-ring", "circle-translate", beside.has(i) ? [19, -19] : [0, 0]);   // the ring follows a pin drawn beside
       if (i != null) state.map.flyTo({ center: [ST[i][1], ST[i][0]], zoom: Math.max(state.map.getZoom(), 14.5), duration: 900 });
     }
     renderSide();
@@ -138,25 +139,32 @@
 
   // ---------- hover card ----------
   const OFFSETS = { bottom: [0, -22], "bottom-left": [10, -22], "bottom-right": [-10, -22], top: [0, 22], "top-left": [10, 22], "top-right": [-10, 22], left: [22, 0], right: [-22, 0] };
-  const CARD_W = 300, CARD_H = 350;   // the card is about 300 x 320 px (a little more when the card line wraps in ka/ru)
-  function anchorFor(i) {
+  // Where the hover card goes: above the pin, else below, else beside it (shifted so it never leaves the map).
+  function placeCard(i, w, h) {
     const m = state.map, p = m.project([ST[i][1], ST[i][0]]), W = m.getContainer().clientWidth, H = m.getContainer().clientHeight;
-    const side = p.x < CARD_W / 2 ? "-left" : p.x > W - CARD_W / 2 ? "-right" : "";
-    if (p.y >= CARD_H + 24) return "bottom" + side;       // room above: card above the pin
-    if (H - p.y >= CARD_H + 24) return "top" + side;      // room below
-    return p.x < W / 2 ? "left" : "right";                // short map: beside the pin, centred on it
+    const side = p.x < w / 2 ? "-left" : p.x > W - w / 2 ? "-right" : "";
+    if (p.y >= h + 24) return { anchor: "bottom" + side, offset: OFFSETS["bottom" + side] };
+    if (H - p.y >= h + 24) return { anchor: "top" + side, offset: OFFSETS["top" + side] };
+    const anchor = p.x < W / 2 ? "left" : "right";
+    const top = Math.min(Math.max(p.y - h / 2, 8), Math.max(8, H - h - 8));
+    return { anchor, offset: [anchor === "left" ? 22 : -22, top - (p.y - h / 2)] };
   }
   function hideHover() { if (state.hover) state.hover.remove(); state.hover = null; state.hoverIdx = null; }
   function showHover(i) {
     if (state.hoverIdx === i) return;
     hideHover();
     state.hoverIdx = i;
-    state.hover = new maplibregl.Popup({ closeButton: false, closeOnClick: false, focusAfterOpen: false, maxWidth: "280px", className: "map-hover", offset: OFFSETS, anchor: anchorFor(i) })
-      .setLngLat([ST[i][1], ST[i][0]]).setHTML(cardHTML(i)).addTo(state.map);
+    const html = cardHTML(i);
+    const open = (w, h) => new maplibregl.Popup({ closeButton: false, closeOnClick: false, focusAfterOpen: false, maxWidth: "280px", className: "map-hover", ...placeCard(i, w, h) })
+      .setLngLat([ST[i][1], ST[i][0]]).setHTML(html).addTo(state.map);
+    const probe = open(300, 350), box = probe.getElement(), w = box.offsetWidth, h = box.offsetHeight;   // measure, then place with the real size
+    probe.remove();
+    state.hover = open(w, h);
   }
 
   // ---------- map ----------
-  const fc = () => ({ type: "FeatureCollection", features: ST.map((s, i) => ({ type: "Feature", properties: { i, brand: s[2] }, geometry: { type: "Point", coordinates: [s[1], s[0]] } }))
+  const beside = new Set(ST.map((s, i) => (s[2] === "EV" && ST.slice(0, fuelCount).some(f => km(f, s) < 0.03) ? i : -1)).filter(i => i >= 0));
+  const fc = () => ({ type: "FeatureCollection", features: ST.map((s, i) => ({ type: "Feature", properties: { i, brand: s[2], beside: beside.has(i) }, geometry: { type: "Point", coordinates: [s[1], s[0]] } }))
     .filter(f => state.active.has(f.properties.brand)) });
   function pushData() { if (state.map && state.map.getSource("st")) state.map.getSource("st").setData(fc()); }
 
@@ -262,10 +270,11 @@
     $("mapCanvas").querySelector(".maplibregl-ctrl-top-left .maplibregl-ctrl-group").appendChild(re);
     controlTitles();
 
-    let tileOk = false, tileErrors = 0;
-    map.on("data", e => { if (e.sourceId === "openmaptiles" && e.tile) tileOk = true; });
-    map.on("error", e => {
-      if (e.sourceId === "openmaptiles" && !tileOk && ++tileErrors >= 2) $("mapStatus").textContent = t("map.failed");
+    // If no map tile has arrived after 10 s (tile host down or blocked), say so instead of "Loading" forever; pins and list still work.
+    const tileWait = setTimeout(() => { state.noTiles = true; $("mapStatus").textContent = t("map.failed"); }, 10000);
+    map.on("data", e => {
+      if (e.sourceId !== "openmaptiles" || !e.tile) return;
+      clearTimeout(tileWait); state.noTiles = false; $("mapStatus").textContent = "";
     });
     await withTimeout(new Promise(r => map.once("load", r)), 20000, "map load");
     BRANDS.forEach((b, k) => map.addImage("pin-" + b, images[k], { pixelRatio: 2 }));
@@ -277,7 +286,7 @@
       layout: { "text-field": "{point_count_abbreviated}", "text-font": font, "text-size": 13, "text-allow-overlap": true }, paint: { "text-color": token("--ink") } });
     map.addLayer({ id: "sel-ring", type: "circle", source: "sel", paint: { "circle-radius": 24, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": token("--ink"), "circle-stroke-width": 2 } });
     map.addLayer({ id: "stations", type: "symbol", source: "st", filter: ["!", ["has", "point_count"]],
-      layout: { "icon-image": ["concat", "pin-", ["get", "brand"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.5, 11, 0.64, 15, 0.82], "icon-allow-overlap": true, "icon-ignore-placement": true } });
+      layout: { "icon-image": ["concat", "pin-", ["get", "brand"]], "icon-size": ["interpolate", ["linear"], ["zoom"], 6, 0.5, 11, 0.64, 15, 0.82], "icon-offset": ["case", ["get", "beside"], ["literal", [24, -24]], ["literal", [0, 0]]], "icon-allow-overlap": true, "icon-ignore-placement": true } });
 
     map.on("click", "stations", e => select(e.features[0].properties.i));
     map.on("click", "clusters", async e => {
@@ -293,7 +302,6 @@
     map.on("movestart", hideHover);
     let raf = 0;
     map.on("moveend", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { if (state.selected == null) { renderList(); announce(t("map.inView", { n: inView().length })); } }); });
-    map.once("idle", () => { if (tileOk || !tileErrors) $("mapStatus").textContent = ""; });
     state.map = map;   // only now: a half-built map must never be resized or queried
     if (state.selected != null) select(state.selected);
     renderList();
@@ -302,7 +310,7 @@
   }
 
   function text() {
-    $("mapSub").textContent = ST.length ? t(canHover ? "map.sub" : "map.subTouch", { n: fuelCount, m: EV.length }) : t("map.noData");   // phones have no hover: they tap
+    $("mapSub").textContent = fuelCount ? t(canHover ? "map.sub" : "map.subTouch", { n: fuelCount, m: EV.length }) : t("map.noData");   // phones have no hover: they tap
     $("mapFoot").textContent = t("map.foot", { date: generated ? formatDate(generated) : "–" });
     $("mapCanvas").setAttribute("aria-label", t("map.title"));
   }
@@ -334,7 +342,7 @@
       }
       if (!ST.length) $("mapStatus").textContent = t("map.noData");
       if (state.hover) { const i = state.hoverIdx; state.hoverIdx = null; showHover(i); }
-      if (state.failed) $("mapStatus").textContent = t("map.failed");
+      if (state.failed || state.noTiles) $("mapStatus").textContent = t("map.failed");
     }
   };
   text();

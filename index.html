@@ -933,7 +933,10 @@
 
   /* ---------- Electricity (EV charging): the Fuel tab's podium, cards and table, plus the parts of its own ---------- */
   .fuel-switch.ev-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 320px); }
-  .ev-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .kpi-grid.ev-grid { display: flex; flex-wrap: wrap; }   /* flex, so a short last row stretches instead of leaving grey cells */
+  .ev-grid .kpi-card { flex: 1 1 220px; }
+  #evPodium .podium-row.empty { grid-template-columns: 1fr; }
+  #evTable .none { color: var(--body); }
   .ev-more { color: var(--body); font-size: 13px; margin: var(--space-xs) 0 0; }
   .ev-gaps { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--hairline); border: 1px solid var(--hairline); }
   .ev-gap-card { background: var(--canvas); padding: var(--space-sm); }
@@ -948,6 +951,12 @@
   .podium-price .ev-from { display: block; }
   .kpi-price .ev-from { margin-right: var(--space-xxs); color: var(--body); }
   @media (max-width: 1024px) { #evPodium .podium-product .d-only { display: none; } #evPodium .podium-product .m-only { display: inline; } }
+
+  @media (min-width: 761px) and (max-width: 1024px) {   /* tablets: the seven columns fit without clipping */
+    #evTable { min-width: 0; }
+    #evTable th, #evTable td { padding-inline: var(--space-xxs); }
+    #evTable th { letter-spacing: 0; }
+  }
 
   /* ---------- Map ---------- */
   .map-card { display: grid; grid-template-columns: 1fr 360px; height: 700px; border: 1px solid var(--hairline); position: relative; background: var(--map-water); }
@@ -1088,7 +1097,10 @@
     .fuel-switch.mobile-switch { display: grid; margin-bottom: var(--space-xs); }
     .fuel-switch.ev-switch { width: 100%; grid-template-columns: repeat(2, 1fr); }
     .fuel-switch.ev-switch button { grid-column: auto; border-top: none; }
-    .kpi-grid.ev-grid { grid-template-columns: 1fr; }
+    .ev-grid .kpi-card { flex-basis: 100%; }
+    #evTable tr { display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--space-xs); }
+    #evTable td:first-child { grid-column: 1 / -1; }
+    #evTable td:first-child::before { display: none; }   /* the name needs no "Network" label above it */
     .ev-gaps { grid-template-columns: 1fr; }
     /* The language switch stays one row of three. */
     .settings-block .fuel-switch.lang-switch { width: 100%; grid-template-columns: repeat(3, 1fr); }

@@ -14,6 +14,8 @@
   const TYPES = ["dc", "ac"];
   const FROM = new Set(["Electrify Georgia"]);   // this network publishes "from" prices: say so wherever its number appears
   const shown = (op, v) => (FROM.has(op) ? t("ev.from", { price: fmt(v) }) : fmt(v));
+  const money = (op, v) => (FROM.has(op) ? t("ev.from", { price: `${fmt(v)} ₾` }) : `${fmt(v)} ₾`);
+  const kw = n => t("ev.kw", { n });
   const fromLabel = op => (FROM.has(op) ? `<span class="ev-from">${t("ev.fromLabel")}</span>` : "");
 
   const data = window.evData || {};
@@ -62,7 +64,7 @@
   function renderPodium() {
     const rows = ranked(type).filter(r => r.rank <= 3);
     $("evEyebrow").textContent = t("ev.eyebrow");
-    $("evTitle").textContent = t(`ev.title.${type}`);
+    $("evTitle").innerHTML = TYPES.map(k => `<span class="${k === type ? "current" : ""}">${t(`ev.title.${k}`)}</span>`).join("");
     // the OLDEST check among the prices shown: a price that could not be re-read keeps its old date
     const checked = Object.values(prices).filter(p => p.ac !== null || p.dc !== null).map(p => p.checked).filter(Boolean).sort();
     $("evMeta").textContent = checked.length ? t("ev.meta", { date: formatDate(checked[0]) }) : "";
@@ -81,7 +83,11 @@
             ? `<div class="podium-gap"><span class="badge solid"><span class="long">${t("podium.cheapest")}</span><span class="short">${t("podium.cheapestShort")}</span></span></div>`
             : `<div class="podium-gap">${t("ev.gap", { gap: fmt(r.gap) })}<span class="d-only">${t("ev.gapCharge", { amount: fmt(r.gap * CHARGE_KWH), kwh: CHARGE_KWH })}</span></div>`}
         </div>
-      </div>`).join("") : `<div class="podium-row empty">${t("ev.noData")}</div>`;
+      </div>`).join("") : `<div class="podium-row empty first">${t("ev.noData")}</div>`;
+    const most = Math.max(...TYPES.map(k => ranked(k).filter(r => r.rank <= 3).length), 1);
+    for (let i = Math.max(rows.length, 1); i < most; i++) {
+      $("evPodium").insertAdjacentHTML("beforeend", `<div class="podium-row empty">${i === rows.length ? t("ev.noOther") : ""}</div>`);
+    }
   }
 
   // One card per network that publishes a price or runs at least five stations; the rest are named in one line.
@@ -91,8 +97,8 @@
       .sort((a, b) => (a.p ? 0 : 1) - (b.p ? 0 : 1) || b.count - a.count);
     const main = ops.filter(x => x.p || x.count >= 5), rest = ops.filter(x => !(x.p || x.count >= 5));
     $("evCards").innerHTML = main.map(x => {
-      const type = x.p ? (x.p.dc !== null ? "dc" : "ac") : null;
-      const other = type === "dc" && x.p.ac !== null ? `${t("ev.ac")} ${shown(x.op, x.p.ac)} ₾ · ` : "";
+      const type = x.p && x.p.dc !== null ? "dc" : x.p && x.p.ac !== null ? "ac" : null;
+      const other = type === "dc" && x.p.ac !== null ? `${t("ev.ac")} ${money(x.op, x.p.ac)} · ` : "";
       return `
       <div class="kpi-card">
         <p class="eyebrow">${x.op}</p>
@@ -131,8 +137,8 @@
       const cells = [
         `<div class="company-cell"><img class="logo" src="${ICON}" alt="">${op}</div>`,
         priceCell(op, p.dc, p.dc !== null && isCheapest(op, "dc")), priceCell(op, p.ac, p.ac !== null && isCheapest(op, "ac")),
-        p.sub === null ? "—" : fmt(p.sub), String(i.count), i.maxKw ? `${i.maxKw} kW` : "—",
-        url ? `<a href="${url}" target="_blank" rel="noopener">${t("ev.sourceLink")}</a>` : "—"
+        p.sub === null ? "—" : fmt(p.sub), String(i.count), i.maxKw ? kw(i.maxKw) : "—",
+        url ? `<a href="${url}" target="_blank" rel="noopener" aria-label="${t("ev.openAria", { name: op })}">${t("ev.sourceLink")}</a>` : "—"
       ];
       return `<tr>${cells.map((c, k) => `<td data-label="${cols[k]}"${k > 0 && k < 6 ? ' class="num"' : ""}>${c}</td>`).join("")}</tr>`;
     };
@@ -150,7 +156,7 @@
   // Rows for one charging station (map hover card and detail panel): its own published price if it has one,
   // otherwise the network's AC / DC prices; never a guess.
   function stationRows(s) {
-    const p = prices[s.op], rows = [[t("map.power"), s.kw ? `${s.kw} kW` : "—"], [t("map.connectors"), s.conns.join(" · ") || "—"]];
+    const p = prices[s.op], rows = [[t("map.power"), s.kw ? kw(s.kw) : "—"], [t("map.connectors"), s.conns.join(" · ") || "—"]];
     if (s.price !== null) rows.push([t("map.price"), fmt(s.price), false]);
     else if (p && (p.dc !== null || p.ac !== null)) {
       TYPES.forEach(k => { if (p[k] !== null) rows.push([t(`ev.${k}`), shown(s.op, p[k]), isCheapest(s.op, k)]); });
