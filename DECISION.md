@@ -67,3 +67,42 @@ this date). Rules and project state stay in `AGENT.md`.
   with path-to-regexp 6.3.0). Fix: three plain rules (`/stats`, `/stats.html`, `/api/:path*`); all five sources in the file now compile.
   Lesson (now a rule in AGENT.md "Visitor analytics"): validate every `vercel.json` source with path-to-regexp before pushing; I tested
   the code locally but not this config, because the Vercel CLI is not installed here and I assumed a plain regex group was fine.
+- **2026-12-21**: **Scraping moved to AWS as a third trigger** (user: the laptop/Docker is rarely on; keep Airflow and the GitHub Action). Planned in
+  Opus plan mode (approved): EventBridge Scheduler (08:10/11:10/15:10/18:10 Asia/Tbilisi) -> Lambda `fuel-prices-update` -> the same two scripts ->
+  one GitHub commit through GraphQL `createCommitOnBranch`; code in `aws/` (lambda_function.py, build.py, README.md with every command). Free tier, $0.
+  Done through the AWS CLI after `aws login --region eu-north-1` (the user's AWS project is pinned to Stockholm, not the planned Frankfurt; the
+  org has service control policies, nothing we needed was denied). The user created the SSM parameter `fuel-prices_github-token` in the console
+  (token never in chat); code and IAM policy use that name. E-mail for alerts and region live in git-ignored `aws/.env`; a search found no
+  e-mail/account id in any trackable file; GitHub "keep my email private" + "block pushes that expose it" are on, so commits use the noreply address.
+  Tests: handler run locally with GitHub faked, then on a throwaway branch `aws-test` (commit 1334ec8, 99 s, 127 MB), then on main (f016881; Vercel
+  deployed). **Findings**: Rompetrol returns 403 to AWS (kept last good prices, warning only; Airflow/GitHub still read it); Wissol's history API
+  times out from AWS like from GitHub (fallback). Alarm on `Errors` >= 1 -> SNS; the e-mail subscription still needs the user's confirmation click.
+  Git Bash rewrote `/aws/...` log-group paths (fix: `MSYS_NO_PATHCONV=1`). Not done yet: alarm test mail, deleting `aws-test`.
+- **2026-12-21**: AWS finished: the user confirmed the alert subscription and the test alarm mail arrived (alarm name, region and reason correct); branch `aws-test`
+  deleted; the six `aws/` files (+ .gitignore/.vercelignore) committed locally as 645dc9f after a scan for e-mail/account id/tokens found nothing (not pushed; local main is
+  behind origin). AGENT.md/DECISION.md edits stay uncommitted because they also hold earlier unfinished analytics notes. Open: check the first scheduled run (22 Dec 08:10).
+- **2026-12-31**: **AWS first scheduled runs confirmed**: 40 `(Tbilisi, AWS)` commits between 22 and 31 Dec (08:11/11:11/15:11/18:11 daily), so the schedule fires by itself.
+- **2026-12-31**: **Map tab: three design demos** (user request: new tab after Sources showing every station with its company logo/colour; demos first, then iterate). Planned in
+  Opus plan mode (approved). Files in `map-demos/` (scratch, in `.vercelignore`, not committed): `build_data.py` -> `shared.js` (real OpenStreetMap stations, 487 after dedupe: Gulf 147,
+  SOCAR 105, Wissol 100, Rompetrol 72, Lukoil 63; logos inlined), `common.js`, `page.css`, `demo1-classic.html` (Leaflet + marker clusters + Esri dark-gray raster), `demo2-vector-studio.html`
+  (MapLibre 5.24.2 + OpenFreeMap restyled to the site tokens, GPU logo pins, side panel with networks filter / stations in view / station detail), `demo3-price-radar.html` (MapLibre tilted 3D,
+  donut clusters by network share, price chips for the chosen fuel, cheapest network in red). **Findings**: CARTO's free dark raster tiles now return an "API KEY REQUIRED" watermark
+  (HTTP 200, so a status check misses it) -> demo 1 uses Esri; MapLibre 6.x and leaflet.markercluster 2.x on cdnjs are ES-module only, so the demos use MapLibre 5.24.2 (UMD on cdnjs, fits the current
+  CSP `script-src`) and markercluster 1.5.3. Real tab will need CSP additions (tiles host, `worker-src blob:`), SRI, a monthly station-snapshot job, and a nav that fits 4+ tabs at 390px (3 tabs + 2 icons
+  already overflowed by 26px). Tested with puppeteer at 1440 and 390: no console errors, filters/popup/detail panel work. A separate research agent was started to add EV charging stations to the demos.
+- **2026-12-31**: User asked for an **Electricity tab** (same structure as the fuel page, KPI cards per EV-charging provider with price per kWh) and for the nav to become Fuel (current dashboard) + Electricity.
+  Waiting for the EV research agent (operators, tariffs, station data) before planning it.
+- **2026-12-31**: **Map tab implemented from demo 2** (user: "actually implement the demo 2"; planned in Opus plan mode, approved). Built in a separate git worktree `.worktrees/ev` on branch `map-tab`
+  (cut from origin/main, so the unfinished analytics edits in this folder are not mixed in). New: `map.js`, `data/stations.js`, `scripts/update_stations.py` (+ 19-check test), monthly workflow, `--map-*` tokens,
+  CSP additions, `map` in the analytics TABS, i18n (en/ka/ru; ka/ru still to be reviewed by an Opus agent), nav tightened for three tabs, README. User's extras built in: price card on hover (touch: tap), recenter button in
+  the zoom group, card never overlapped by other labels (DOM popup above the canvas). Tests: e2e under the real CSP (22 checks), nav sweep 13 widths x 3 languages, phone touch test, existing suites (analytics 15, prices, stations).
+  Found on the way: dev server needed `map.js` allowlisted; MapLibre's own stylesheet (loaded later) restyled the attribution box white (fixed with a more specific selector); nav overflowed at <=430 px with a 3rd tab.
+  Not pushed yet: next is the QA-agent loop, then a preview push, then the user's go-ahead to merge. Parallel EV-research agent finished: 374 EV stations, 11 operators, tariffs in `map-demos/` (see plan notes); EV layer and the
+  Fuel/Electricity tabs are the next round.
+- **2027-01-01**: **EV charging data now scraped** (`scripts/update_ev.py` -> `data/ev.js`, daily workflow `update-ev.yml`, 23 offline checks): 318 charging points (OSM + EV Power, martEV, E-Space, SOCAR public
+  data), prices per kWh only from networks that publish them (EV Power, martEV, Electrify Georgia, Charger Plus). Numbers and fixed names only; a failing source keeps its previous data; red only after 14 days.
+  New **Electricity tab** (`electric.js`) and charging pins on the map; "Dashboard" tab renamed **Fuel**. Scripts now send a generic client name (no repo/user name) to outside sites.
+- **2027-01-01**: User: no folders outside the project without permission. The sibling worktrees were moved into `.worktrees/` (ev, pc; in `.git/info/exclude`) and the redundant `map-tab` one removed (all its commits are in `ev`).
+  `fuel-price-reader/1.0`, so the PC job now sends it (`FUEL_PRICES_UA`, set in `pc_update.py`, read by `update_prices.py` and `build_history.py`; cloud runs unchanged). Publishing checked against a throwaway local repo.
+- **2027-01-01**: Released to `main`: Map and Electricity tabs, daily EV data job, then the EV price history charts (548e3a1); live site checked, no errors.
+  Removed the `.worktrees` folder and the merged branch `ev`; kept the local branch `pc-update` (PC price reader, not installed).

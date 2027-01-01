@@ -111,6 +111,41 @@ busiest hours, scroll depth, time on page and feature use, shown on the private 
 **The user drives a diesel car.** The diesel view is the most important thing on the page and
 must always stay at the very top.
 
+### Map tab (built 2026-12-31, live since 2027-01-01; user chose "demo 2 / Vector Studio" of three demos in `map-demos/`, git-ignored scratch)
+Tab after Sources: `data-tab="map"`, panel `#tab-map`, code in `map.js` (loaded after `app.js`, shares its globals), data in `data/stations.js`.
+- **What it shows**: every station of the five companies (487 from OpenStreetMap, Dec 2026) as a logo pin (canvas disc + white ring, drawn with `map.addImage` from `assets/logos/*`),
+  grey cluster discs, side panel (network toggles with counts, "nearest to map centre" list, station detail: five prices with the cheapest per fuel marked red, the user's loyalty-card line from
+  `cardFor()`, Google Maps directions link). **Hover** a pin (desktop) shows a price card (single popup, `pointer-events:none`, above every pin and label: it can never be overlapped); on touch screens a
+  **tap** opens the detail (scrolled into view) and `cooperativeGestures` make one finger scroll the page, two move the map. **Recenter button** in the zoom button group flies back to the whole-country view.
+  The list works without the map (it is also the keyboard/screen-reader alternative to the pins); if MapLibre or the tiles fail, the status says so and the list still works.
+- **Library/tiles**: MapLibre GL JS **5.24.2** from cdnjs with SRI (6.x on cdnjs is ES-module only, so not usable as a classic script) + **OpenFreeMap** vector tiles (`https://tiles.openfreemap.org/styles/dark`,
+  restyled at runtime in `restyle()` with neutral tokens `--map-land/-park/-water/-building/-road/-road-major/-label` plus existing `--canvas/--stem/--muted`). **Lazy**: nothing from MapLibre or the tile host
+  is requested until the Map tab is first opened (tested), so the dashboard's load and privacy are unchanged; the footnote tells the user that opening the tab contacts the tile server.
+- **CSP additions** (`vercel.json`): `style-src` + `https://cdnjs.cloudflare.com` (MapLibre CSS), `connect-src` + `https://tiles.openfreemap.org`, new `worker-src blob:` and `child-src blob:`. Tested with the dev server: zero violations.
+- **Station data** (`scripts/update_stations.py` -> `data/stations.js`, monthly workflow `update-stations.yml`, 3rd of the month): Overpass `amenity=fuel` for Georgia, brand guessed from brand/operator/name tags, **only
+  `[lat, lon, brand]` is written, never a name or any OSM text** (same rule as the scrapers). Dedupe 30 m per brand, bbox check, a brand that loses >30 % keeps the old file (warning); red only if the file is missing or older than 70 days.
+  `python scripts/test_update_stations.py` (19 offline checks). OSM data is ODbL: attribution is on the map and in the footnote.
+- **Analytics**: `TABS` in `api/_shared.mjs` includes `map`. **Nav**: three tabs + two icons did not fit at <=430 px, so tab labels are 12 px (11 px <=360 px, Russian smaller) with tighter gaps; swept 320-1440 px x en/ka/ru.
+- **Dev server** (`scripts/dev_server.mjs`) allowlists `map.js` now. Test scripts used: puppeteer e2e (lazy load, hover, click, filters, recenter, languages, CSP), nav sweep, phone touch test.
+- **Known limits**: OSM may miss or misplace stations; prices are per company, not per station; OpenFreeMap is a free third-party service (fallback idea: self-host a Protomaps PMTiles extract); no "near me" (Permissions-Policy
+  blocks geolocation on purpose).
+- **Next rounds (not built)**: EV charging layer + tariffs (research and data in `map-demos/ev-stations.js`, `build_ev.py`), the Fuel / Electricity tab split with provider KPI cards.
+
+### Electricity tab and EV charging data (built 2027-01-01)
+Nav: **Fuel** (the former Dashboard, `data-tab="dashboard"` kept) | **Electricity** | Sources | Map | gear.
+- `electric.js` + panel `#tab-electricity`: same building blocks as the Fuel tab (podium with a Fast DC / Slow AC switch, one card per network, gap lines, price table, footnote). Network names and links are a fixed list in the file.
+- `scripts/update_ev.py` -> `data/ev.js` (workflow `update-ev.yml`, daily 07:37 Tbilisi; `python scripts/test_update_ev.py`). Stations: OpenStreetMap + EV Power station pages, martEV store locator, E-Space map, SOCAR branch API
+  (each allows it in robots.txt, checked 2027-01-01). Prices only from pages that publish them: EV Power (per station), martEV (calculator page), Electrify Georgia, Charger Plus; E-Space/MOVEO are app-only. Numbers and fixed strings only.
+  A failing source keeps its previous rows; red only when a price is unread for 14 days. The map shows the points as a sixth network "EV" with a bolt pin.
+- **Price history** ("How prices have moved", bottom of the tab; live 2027-01-01): one step chart per network, fast and slow, shared scale, 3 months / 1 year / all.
+  Rows come from `data/ev.js` `history` (`[date, network, ac, dc]`, added when a price changes). A fifth value `"archive"` marks readings taken from Internet Archive
+  copies of the network's own page (only Electrify Georgia, 2026-03-08 to 08-15; the archive timed out for the other three, so a retry may find more).
+- Open: Electrify's tariff table shows 0.50 ₾/kWh for AC 22 kW, while we show AC "from 0.44" (0.44 appears once elsewhere on that page).
+
+### Sources that refuse cloud servers
+`rompetrol.ge` answers AWS with a block. **Do not work around it with proxies, relays or disguises** (decided 2027-01-01): it is the site owner's access rule.
+A legitimate route is a connection they serve (`scripts/pc_update.py` on branch `pc-update`, not installed).
+
 ### Current structure of index.html
 
 - Top nav (64px, dark): small Georgian flag (`assets/flag-ge.svg`, 24×16) + "Georgia Fuel Prices",
@@ -236,9 +271,19 @@ website as a plain page/table:
   use a browser-like `User-Agent` header, e.g. via curl, to fetch it)
 - Lukoil: https://www.lukoil.ge/
 
-**Prices update automatically** (since 2026-10-04): `.github/workflows/update-prices.yml` is started by
-**two schedulers**, both aimed at 08, 11, 15 and 18 Tbilisi (UTC+4, no DST; user's choice, see the
-2026-10-04 and 2026-10-05 logs), plus the manual "Run workflow" button:
+**Prices update automatically** (since 2026-10-04): three independent triggers, all aimed at 08, 11, 15 and 18 Tbilisi (UTC+4,
+no DST; user's choice, see the 2026-10-04 and 2026-10-05 logs). The user wants all three kept (2026-12-21): the PC and the
+GitHub button remain useful when they need a price at an exact time.
+- **AWS Lambda** (added 2026-12-21, the only one that needs no PC): `aws/` (see `aws/README.md`). EventBridge Scheduler
+  `cron(10 8,11,15,18 * * ? *)` in Asia/Tbilisi -> Lambda `fuel-prices-update` (eu-north-1, Python 3.12, arm64) downloads
+  `scripts/` + `data/` of main, runs both scripts and commits the two data files in ONE commit ("... (Tbilisi, AWS)") through
+  GitHub's GraphQL `createCommitOnBranch` (a moved main is retried). Token = SSM SecureString `fuel-prices_github-token`
+  (fine-grained, Contents read/write, **expires 2027-12; renew it, the alarm mails when it fails**). Failure alarm ->
+  SNS -> the user's e-mail (kept in the git-ignored `aws/.env`; never put e-mail or account id in a tracked file).
+  **Rompetrol answers 403 to AWS** (and sometimes to GitHub): its last good prices are kept, Airflow/GitHub refresh them.
+  Wissol's history API times out from AWS too (same fallback). Scraper fixes need no redeploy: the Lambda fetches scripts from main.
+  The AWS project is fixed to eu-north-1; on Windows Git Bash set `MSYS_NO_PATHCONV=1` for `/aws/...` arguments.
+- The GitHub Action (below) is started by the **two schedulers**, plus the manual "Run workflow" button:
 - **Apache Airflow 3.3.2** (main, since 2026-10-05): `airflow/`, Docker Compose on the user's Windows PC
   (LocalExecutor + Postgres; UI http://localhost:8080, login in the git-ignored `airflow/.env`). DAG
   `airflow/dags/fuel_prices.py` at 08:05, 11:05, 15:05, 18:05, catchup off: `trigger_workflow` POSTs
@@ -617,8 +662,11 @@ Sections are separated by `xl` (64px). Max content width 1280px. Page gutter 32p
 - [x] (Done 2026-10-04.) Data storage: the Action commits `data/prices.js` and `data/history.js`, which
   index.html loads as scripts; `lastUpdated` comes from `checkedAt`.
 - [x] (Done 2026-10-04/05.) Refresh cadence: 08, 11, 15, 18 Tbilisi, started by Airflow, GitHub cron as backup.
-- [ ] Airflow only runs while the user's PC is on. If updates are still missed, move `airflow/` to an
-  always-on Linux VM (same compose file and DAG; needs a new `.env`) or use an external trigger.
+- [x] (Done 2026-12-21: AWS Lambda + EventBridge Scheduler, see `aws/README.md`.) Airflow only runs while the user's PC is on.
+- [ ] AWS: renew the GitHub token `fuel-prices-aws` before it expires (Dec 2027) and paste it into the parameter `fuel-prices_github-token`.
+  Alert e-mail confirmed and tested 2026-12-21, test branch `aws-test` deleted. Still to confirm: the first scheduled AWS run (2026-12-22 08:10 Tbilisi).
+- [x] (Done 2027-01-01.) Map tab, Electricity tab, EV charging data and price history are live on `main`.
+- [ ] This folder's `main` is behind GitHub and holds the unfinished analytics edits: merge them with the released code before working here.
 - [ ] Confirm with the user whether Lukoil (no premium diesel, Euro Diesel used as fallback)
   should appear on the diesel podium at all.
 - [x] Visual design pass. Done 2026-10-03 with the Ferrari design system (see above).
