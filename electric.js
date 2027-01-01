@@ -145,12 +145,116 @@
     $("evTable").innerHTML = `<thead><tr>${cols.map((c, k) => `<th scope="col"${k > 0 && k < 6 ? ' class="num"' : ""}>${c}</th>`).join("")}</tr></thead><tbody>${ops.map(row).join("")}</tbody>`;
   }
 
+  // ---------- price history: one panel per network, a step line per charging type (a price holds until it changes) ----------
+  const DAY = 86400000;
+  const ts = iso => Date.parse(`${iso}T00:00:00Z`);
+  // [date, network, ac, dc, "archive"?]; rows marked "archive" were read from archived copies of the networks' own pages.
+  const history = (Array.isArray(data.history) ? data.history : [])
+    .filter(h => Array.isArray(h) && day(h[0]) && Object.hasOwn(NETWORKS, h[1]))
+    .map(h => ({ date: day(h[0]), op: h[1], ac: price(h[2]), dc: price(h[3]), archive: h[4] === "archive" }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const PERIODS = { "3m": 91, "1y": 365, all: Infinity };
+  let period = "all", charts = [], stale = true;
+
+  // Points of one network and charging type from `start` on; the value already in force at `start` opens the line,
+  // and the last one is carried to the day it was last confirmed.
+  function points(op, key, start) {
+    const pts = history.filter(h => h.op === op).map(h => [ts(h.date), h[key]]);
+    if (!pts.length) return [];
+    const confirmed = prices[op] && prices[op].checked ? ts(prices[op].checked) : pts[pts.length - 1][0];
+    const out = pts.filter(p => p[0] >= start), before = pts.filter(p => p[0] < start).pop();
+    if (before && (!out.length || out[0][0] > start)) out.unshift([start, before[1]]);
+    if (out.length && out[out.length - 1][0] < confirmed) out.push([confirmed, out[out.length - 1][1]]);
+    return out.some(p => p[1] !== null) ? out : [];
+  }
+
+  function drawHistory() {
+    const box = $("evHist");
+    if (!box.offsetParent || !box.clientWidth) { stale = true; return; }   // never draw a chart while it is hidden
+    stale = false;
+    charts.splice(0).forEach(c => c.dispose());
+    box.innerHTML = "";
+    const ops = Object.keys(NETWORKS).filter(op => history.some(h => h.op === op));
+    const dates = history.map(h => ts(h.date)).concat(Object.values(prices).filter(p => p.checked).map(p => ts(p.checked)));
+    $("evHistSection").hidden = !ops.length || !window.echarts;
+    if (!ops.length || !window.echarts) return;
+    const end = Math.max(...dates), first = Math.min(...dates);
+    const start = Math.max(first, end - PERIODS[period] * DAY);
+    const min = start < end ? start : end - 7 * DAY;   // one single day of data still shows as a line of a week
+    const series = ops.map(op => ({ op, dc: points(op, "dc", start), ac: points(op, "ac", start) })).filter(x => x.dc.length || x.ac.length);
+    const all = series.flatMap(x => x.dc.concat(x.ac)).map(p => p[1]).filter(v => v !== null);
+    const lo = Math.max(0, Math.floor(Math.min(...all) * 10 - 1) / 10), hi = Math.ceil(Math.max(...all) * 10 + 1) / 10;   // one shared scale
+    const C = { ink: token("--ink"), body: token("--body"), hairline: token("--hairline"), elevated: token("--canvas-elevated"), font: token("--font") };
+
+    // all cards go in first: a chart measures its card when it is created, and a card alone in a row is still full width
+    const cards = series.map(x => {
+      const main = x.dc.length ? x.dc : x.ac, values = main.map(p => p[1]).filter(v => v !== null);
+      const since = history.find(h => h.op === x.op).date;
+      const card = document.createElement("div");
+      card.className = "chart-card";
+      card.innerHTML = `<h3>${x.op}</h3>
+        <div class="chart-stats">
+          <span>${t("ev.low")} <b>${shown(x.op, Math.min(...values))}</b></span>
+          <span>${t("ev.high")} <b>${shown(x.op, Math.max(...values))}</b></span>
+          <span>${t("ev.since", { date: formatDate(since) })}</span>
+        </div>
+        <div class="chart tall" role="img"></div>`;
+      box.appendChild(card);
+      return { x, card, since };
+    });
+    cards.forEach(({ x, card, since }) => {
+      const el = card.querySelector(".chart");
+      const now = prices[x.op] || {};
+      el.setAttribute("aria-label", [x.op, now.dc !== null && now.dc !== undefined ? `${t("ev.dc")} ${money(x.op, now.dc)}` : "",
+        now.ac !== null && now.ac !== undefined ? `${t("ev.ac")} ${money(x.op, now.ac)}` : "", t("ev.since", { date: formatDate(since) })].filter(Boolean).join(", "));
+      const line = (key, color) => x[key].length ? [{
+        name: t(`ev.${key}`), type: "line", step: "end", data: x[key], symbol: "circle", symbolSize: 6, showSymbol: x[key].length <= 14,
+        itemStyle: { color }, lineStyle: { color, width: 2 }, emphasis: { disabled: true },
+        endLabel: { show: true, color, fontSize: 12, fontWeight: 500, distance: 6, formatter: p => (p.value[1] === null ? "" : fmt(p.value[1])) },
+        labelLayout: { moveOverlap: "shiftY" }
+      }] : [];
+      const chart = echarts.init(el);
+      charts.push(chart);
+      chart.setOption({
+        animationDuration: reducedMotion() ? 0 : 500,
+        useUTC: true,   // the days are plain dates: ticks and labels must agree whatever the viewer's time zone
+        textStyle: { fontFamily: C.font },
+        grid: { left: 44, right: 48, top: 12, bottom: 28 },
+        xAxis: { type: "time", min, max: end, axisLine: { lineStyle: { color: C.hairline } }, axisTick: { show: false }, splitLine: { show: false }, splitNumber: 3,
+          axisLabel: { color: C.body, fontSize: 11, hideOverlap: true, formatter: v => {   // month + year over long spans, else day + month
+          if (end - min > 200 * DAY) return monthYear(v);
+          const d = formatDate(isoDay(v)); return d.slice(0, settings.lang === "en" ? 6 : 5);
+        } } },
+        yAxis: { type: "value", min: lo, max: hi, axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: C.hairline } },
+          axisLabel: { color: C.body, fontSize: 11, formatter: v => v.toFixed(2) } },
+        tooltip: {
+          trigger: "axis", confine: true, axisPointer: { type: "line", lineStyle: { color: C.body, width: 1, type: "solid" } },
+          backgroundColor: C.elevated, borderWidth: 0, padding: [10, 14], textStyle: { color: C.ink, fontFamily: C.font, fontSize: 12 },
+          extraCssText: "border-radius:0;box-shadow:none;",
+          formatter: rows => `<div style="color:${C.body};margin-bottom:6px">${formatDate(isoDay(rows[0].value[0]))} · ${x.op}</div>` +
+            rows.filter(r => r.value[1] !== null).map(r => `<div style="display:flex;gap:16px;justify-content:space-between"><span>${r.seriesName}</span><b style="font-weight:600">${fmt(r.value[1])} ₾</b></div>`).join("")
+        },
+        series: [...line("dc", C.ink), ...line("ac", C.body)]
+      });
+    });
+    const archived = history.some(h => h.archive);
+    $("evHistSub").textContent = [t("ev.histSub", { date: formatDate(isoDay(ts(history.filter(h => !h.archive).map(h => h.date)[0] || history[0].date))) }),
+      archived ? t("ev.histArchive") : ""].filter(Boolean).join(" ");
+  }
+  window.addEventListener("resize", () => {   // also fired by the tab switch, once the tab is visible
+    const box = $("evHist");
+    if (!box.offsetParent) return;
+    if (stale) drawHistory(); else charts.forEach(c => c.resize());
+  });
+
   function render() {
     renderPodium();
     renderCards();
     renderGaps();
     renderTable();
     $("evFoot").textContent = t("ev.foot");
+    stale = true;
+    (window.georgianFontReady ? georgianFontReady() : Promise.resolve()).then(drawHistory);   // chart text is drawn on a canvas
   }
 
   // Rows for one charging station (map hover card and detail panel): its own published price if it has one,
@@ -168,5 +272,7 @@
 
   const items = TYPES.map(key => ({ key, get label() { return t(`ev.${key}`); } }));
   createSegmented($("evSwitch"), items, type, key => { type = key; renderPodium(); });
+  const periods = Object.keys(PERIODS).map(key => ({ key, get label() { return t(`ev.period.${key}`); } }));
+  createSegmented($("evPeriod"), periods, period, key => { period = key; drawHistory(); });
   render();
 })();
